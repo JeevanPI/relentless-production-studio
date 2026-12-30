@@ -17,7 +17,7 @@ export function LiveStep({ build, state }: StepProps) {
   if (state.liveAt) {
     return (
       <div className="grid items-start gap-6 lg:grid-cols-2">
-        <Section title={`Live since ${longDate(state.liveAt)}`} hint={`Version ${state.version} on the trading platform`}>
+        <Section title={`Live since ${longDate(state.liveAt)}`} hint={`Version ${state.version} on Insly, the trading platform`}>
           <Facts
             className="lg:grid-cols-2"
             items={[
@@ -28,7 +28,7 @@ export function LiveStep({ build, state }: StepProps) {
             ]}
           />
           <Button className="mt-5" asChild>
-            <Link to={productPath(build.id)}>Open in existing products</Link>
+            <Link to={`${productPath(build.id)}?tab=definition`}>See what was built</Link>
           </Button>
         </Section>
         <Section title="First 14 days">
@@ -60,13 +60,13 @@ export function LiveStep({ build, state }: StepProps) {
       />
       <Section title="What happens on the day">
         <ol className="flex list-decimal flex-col gap-2 pl-5 text-body text-label">
-          <li>The approved version is released to the live platform.</li>
+          <li>The approved version is released to Insly, the trading platform.</li>
           <li>Brokers can quote, bind and receive documents.</li>
           <li>The Writer agent publishes the documentation for that version.</li>
           <li>The Watch agent adds it to the regression pack and starts watching.</li>
         </ol>
         <p className="mt-4 text-callout text-label-secondary">
-          How releases reach the trading platform is still to confirm. See <Link className="font-medium text-accent-text hover:underline" to="/knowledge?tab=platform">platform set-up</Link>.
+          How the product gets into Insly is still to confirm. See <Link className="font-medium text-accent-text hover:underline" to="/knowledge?tab=platform">platform set-up</Link>.
         </p>
       </Section>
     </div>

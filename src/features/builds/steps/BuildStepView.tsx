@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { useWorking } from "@/lib/useWorking";
 import { approvePart, sendBackPart, setMapping } from "@/store/studio";
 import type { StepProps } from "@/features/builds/BuildWorkspacePage";
+import { DocumentTable } from "@/features/products/DocumentTable";
 import { JourneyPreview } from "@/features/builds/JourneyPreview";
 
 export function BuildStepView({ build, state }: StepProps) {
@@ -156,7 +157,11 @@ export function BuildStepView({ build, state }: StepProps) {
               </div>
             ) : (
               <div className="-mx-4 border-y border-separator md:-mx-5">
-                <SimpleTable label={part.title} head={part.columns} rows={part.rows} />
+                {part.id === "documents" ? (
+                  <DocumentTable columns={part.columns} rows={part.rows} subject={{ ...build, version: state.version }} />
+                ) : (
+                  <SimpleTable label={part.title} head={part.columns} rows={part.rows} />
+                )}
               </div>
             )}
 

@@ -1,36 +1,18 @@
-import { Download, GitPullRequestArrow } from "lucide-react";
+import { GitPullRequestArrow } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
-import { CodeBlock, Facts, Page, Section, SimpleTable } from "@/components/Parts";
+import { Facts, Page, Section, SimpleTable } from "@/components/Parts";
 import { StatusPill } from "@/components/StatusPill";
 import { Tabs } from "@/components/Tabs";
-import { slug } from "@/data/buildTemplate";
 import { ROUTES, SUGGESTIONS } from "@/data/products";
-import type { LiveProduct } from "@/data/types";
 import { allChanges, changePath, changePill, liveProducts, openChangesFor } from "@/domain/studio";
 import { addDays, longDate } from "@/lib/dates";
-import { download } from "@/lib/download";
 import { useStudio } from "@/store/studio";
 import { NotFoundPage } from "@/features/NotFoundPage";
+import { BuiltView } from "@/features/products/BuiltView";
 import { failingOn } from "@/features/products/health";
 import { SuggestionList } from "@/features/watch/SuggestionList";
-
-function definitionCode(p: LiveProduct): string {
-  return `product: ${slug(p.short)}
-version: ${p.version}
-insurer: ${p.carrier}
-trading: ${p.trading}
-questions: ${p.questions}
-rules:
-  decline: ${p.declineRules}
-  referral: ${p.referralRules}
-rating:
-  source: ${slug(p.ratingVersion)}.xlsx
-documents: ${p.documents.length}
-hidden_fields:
-${p.hiddenFields.map((f) => `  - ${f}`).join("\n")}`;
-}
 
 export function ProductPage() {
   const { id = "" } = useParams();
@@ -112,36 +94,8 @@ export function ProductPage() {
           },
           {
             value: "definition",
-            label: "Definition",
-            content: (
-              <div className="grid items-start gap-6 lg:grid-cols-2">
-                <Section title="Documentation" hint={`Kept in line with version ${p.version} by the Writer agent`} flush>
-                  <SimpleTable
-                    label="Product parts"
-                    minWidth={360}
-                    head={["Part", "What's live"]}
-                    rows={[
-                      ["Questions", String(p.questions)],
-                      ["Rules", `${p.declineRules} decline, ${p.referralRules} referral`],
-                      ["Rating", p.ratingVersion],
-                      ["Documents", p.documents.join(", ")],
-                      ["Hidden fields", p.hiddenFields.join(", ")],
-                      ["PDF proposal form", p.pdfForm ? "In circulation, kept by marketing" : "None"],
-                    ]}
-                  />
-                </Section>
-                <Section
-                  title="As code"
-                  action={
-                    <Button size="sm" variant="secondary" leadingIcon={<Download aria-hidden />} onClick={() => download(`${slug(p.short)}-v${p.version}.yaml`, definitionCode(p), "text/yaml")}>
-                      Download
-                    </Button>
-                  }
-                >
-                  <CodeBlock code={definitionCode(p)} />
-                </Section>
-              </div>
-            ),
+            label: "What was built",
+            content: <BuiltView product={p} />,
           },
           {
             value: "changes",

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeBuild, makeVariant } from "@/data/buildTemplate";
+import { builtCode, builtParts } from "@/domain/built";
 import { P, TPM_NAME } from "@/data/people";
 import { draftMessage } from "@/domain/messages";
 import * as store from "@/store/studio";
@@ -63,6 +64,26 @@ describe("new products", () => {
     // One question has to be answered whatever the case, and every answer to it refers.
     const questions = b.journey.pages.flatMap((p) => p.questions);
     expect(questions.some((q) => q.options.every((o) => o.outcome === "refer"))).toBe(true);
+  });
+
+  it("shows everything in a finished product, and the counts match what's listed", () => {
+    for (const trading of ["automatic", "referrals", "aggregator", "manual"] as const) {
+      const b = makeBuild({ name: "X", line: "Cyber", carrier: "AXA", trading, brief: "", variants: [] });
+      const rows = (id: string) => b.parts.find((p) => p.id === id)!.rows;
+      expect(rows("questions")).toHaveLength(trading === "automatic" ? 19 : 35);
+      expect(rows("questions").filter((r) => r[3].startsWith("Library"))).toHaveLength(trading === "automatic" ? 13 : 21);
+      expect(rows("rules").filter((r) => r[2] === "Decline")).toHaveLength(9);
+      expect(rows("rules").filter((r) => r[2] === "Refer")).toHaveLength({ automatic: 0, manual: 1, referrals: 14, aggregator: 14 }[trading]);
+      expect(rows("rating")).toHaveLength(10); // nine factors and the minimum premium
+    }
+    for (const p of liveProducts(store.getStudio())) {
+      const built = builtParts(store.getStudio(), p);
+      const list = built.find((x) => x.id === "rules")!;
+      expect(list.sample ? list.rows.length < p.declineRules + p.referralRules : list.rows.length === p.declineRules + p.referralRules).toBe(true);
+      expect(built.find((x) => x.id === "documents")!.rows).toHaveLength(p.documents.length);
+      // Not on live products until that change is released.
+      expect(builtCode(p, built)).not.toContain("VULN");
+    }
   });
 
   it("keeps the sign-off order and stops the pack going early", () => {

@@ -1,3 +1,4 @@
+import { QUESTION_COLUMNS, asCode, questionRows, ratingRows, ruleRows } from "@/data/definitionContent";
 import { P } from "@/data/people";
 import type {
   Artefact,
@@ -29,7 +30,7 @@ export const CLASSES: InsuranceClass[] = [
 ];
 
 /** What the rating is based on, by class. */
-const EXPOSURE: Record<InsuranceClass, string> = {
+export const EXPOSURE: Record<InsuranceClass, string> = {
   Cyber: "Annual turnover",
   "Management Liability": "Total assets",
   "Professional Indemnity": "Fee income",
@@ -370,10 +371,14 @@ function issues({ line, carrier }: NewProduct): Issue[] {
   ];
 }
 
-function parts(input: NewProduct, id: string): DefinitionPart[] {
+const RULE_COLUMNS = ["Rule", "When", "Result", "Where from"];
+
+export function parts(input: NewProduct, id: string): DefinitionPart[] {
   const exposure = EXPOSURE[input.line];
   const auto = input.trading === "automatic";
   const manual = input.trading === "manual";
+  const questions = questionRows(input.line, input.trading, exposure);
+  const rules = ruleRows(input.trading);
   const list: DefinitionPart[] = [
     {
       id: "questions",
@@ -384,29 +389,9 @@ function parts(input: NewProduct, id: string): DefinitionPart[] {
         : manual
           ? "A fact finder of 35 questions over 5 pages, 21 reused from the library."
           : "35 questions over 5 pages, 21 reused from the library.",
-      columns: ["Question", "Answer", "Where from"],
-      rows: [
-        [exposure, "Number", "Library Q-EXP-02"],
-        ["Any claims in the last 5 years?", "None, 1, 2 or more", "Library Q-CLM-01"],
-        ["Where are your customers based?", "UK, EU, worldwide", "Library Q-TER-01"],
-        ["Could this customer be considered vulnerable?", "Yes or no", "Library Q-VULN-01"],
-        ["What limit do you need?", "£1m, £2m, £5m", "New"],
-      ],
-      code: `product: ${id}
-variants: [${input.variants.map((v) => slug(v.name)).join(", ")}]
-pages:
-  - id: about-the-business
-    questions:
-      - use: Q-EXP-02        # ${exposure}
-        rating_input: exposure
-      - use: Q-CLM-01
-      - use: Q-VULN-01
-  - id: cover
-    questions:
-      - id: Q-LIM-01
-        text: "What limit do you need?"
-        type: choice
-        options: [1000000, 2000000, 5000000]`,
+      columns: QUESTION_COLUMNS,
+      rows: questions,
+      code: `product: ${id}\nvariants: [${input.variants.map((v) => slug(v.name)).join(", ")}]\n${asCode("questions", QUESTION_COLUMNS, questions)}`,
       builtFrom: ["questions", "guidelines", "interview"],
     },
     {
@@ -418,36 +403,9 @@ pages:
         : manual
           ? "9 decline rules. Every other case goes to an underwriter."
           : "9 decline rules and 14 referral rules, 4 tied into the referral library.",
-      columns: ["Rule", "When", "Result", "Where from"],
-      rows: [
-        ["DEC-01", "Customers in the US or Canada", "Decline", "New"],
-        ["DEC-02", "Limit above the authority", "Decline", "New"],
-        ...(auto
-          ? [["DEC-03", "Any statement of fact isn't true", "Decline", "New"]]
-          : manual
-            ? [["REF-ALL", "Every case that isn't declined", "Refer", "New"]]
-            : [
-              ["REF-07", "2 or more claims in 5 years", "Refer", "Library"],
-              ["REF-VULN-01", "Customer may be vulnerable", "Refer", "Library"],
-              ["REF-12", "Trading less than 1 year", "Refer", "Library"],
-            ]),
-      ],
-      code: `decline:
-  - id: DEC-01
-    when: customer_territory in [US, CA]
-    message: "We can't quote for customers in the US or Canada."
-  - id: DEC-02
-    when: limit > authority.max_limit
-referral:${
-        auto
-          ? " []   # trades automatically"
-          : manual
-            ? "\n  - id: REF-ALL\n    when: always   # an underwriter reviews every case"
-            : `
-  - use: REF-07        # 2 or more claims in 5 years
-  - use: REF-VULN-01   # vulnerable customer
-  - use: REF-12        # trading less than 1 year`
-      }`,
+      columns: RULE_COLUMNS,
+      rows: rules,
+      code: asCode("rules", RULE_COLUMNS, rules),
       builtFrom: ["guidelines", "authority", "interview"],
     },
     {
@@ -456,17 +414,11 @@ referral:${
       agent: "builder",
       summary: "9 factors from the actuary's workbook. Minimum premium £250.",
       columns: ["Factor", "Effect on price", "Workbook cell"],
-      rows: [
-        [exposure, "Sets the base premium", "Base!B4:C18"],
-        ["Claims in the last 5 years", "+10% per claim", "Loadings!B3"],
-        ["Limit", "£1m ×1.00, £2m ×1.30, £5m ×1.85", "Limits!B2:C4"],
-        ["Territory", "EU ×1.10", "Loadings!B9"],
-        ["Minimum premium", "£250.00", "Base!B22"],
-      ],
+      rows: ratingRows(exposure),
       code: `rating:
   source: ${id}-workbook.xlsx
   base_premium: by exposure_band     # Base!B4:C18
-  factors: [claims_5y, limit, territory, trade, excess]
+  factors: [trade, claims_5y, limit, excess, territory, years_trading, people, optional_covers]
   minimum_premium: 250.00
   rounding: nearest_penny`,
       builtFrom: ["rating", "authority"],
@@ -532,7 +484,7 @@ referral:${
   return list;
 }
 
-function mapping(line: InsuranceClass): FieldMapping[] {
+export function mapping(line: InsuranceClass): FieldMapping[] {
   const theirs = [
     "annual_turnover",
     "trade_code",

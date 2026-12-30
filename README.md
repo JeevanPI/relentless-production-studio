@@ -52,5 +52,6 @@ Keep to these when adding a screen:
 
 ## More
 
+- [Progress](PROGRESS.md): where things stand, decisions, open questions and what's next
 - [User story coverage](docs/STORY_COVERAGE.md): all 54 stories and where each one is
 - [Sources](docs/SOURCES.md): how emails, documents, interviews and voice notes get in, and why

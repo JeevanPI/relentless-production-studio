@@ -44,7 +44,7 @@ something are met by the TPM asking them outside Product Studio and recording th
 | PS-5.3 | Approval pack for the insurer | Approve, Download pack | Yes |
 | PS-5.4 | Everything recorded | Audit trail | Yes |
 | PS-6.1 | Release on a set date | Go live and watch | Yes |
-| PS-6.2 | Documentation in line with live | Existing product, Definition | Yes |
+| PS-6.2 | Documentation in line with live | Existing product, What was built | Yes |
 | PS-6.3 | Regression pack after each platform release | Platform checks | Yes |
 | PS-6.4 | Suggestions from usage | Platform checks, Suggestions | Yes |
 | PS-7.1 | Raise a change from any source | Changes, Raise a change | Yes |

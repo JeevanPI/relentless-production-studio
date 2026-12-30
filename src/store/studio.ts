@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { makeBuild, type NewProduct } from "@/data/buildTemplate";
+import { makeBuild, parts as draftParts, slug, type NewProduct } from "@/data/buildTemplate";
 import { makeChange, type NewChange } from "@/data/changeTemplate";
 import { TPM_NAME, agent as findAgent, partyLabel, partyName } from "@/data/people";
 import { sampleTranscript } from "@/data/sources";
@@ -55,7 +55,11 @@ function load(): StudioState {
   const fresh = seedState();
   try {
     const saved = localStorage.getItem(KEY);
-    if (saved) return { ...fresh, ...(JSON.parse(saved) as StudioState) };
+    if (saved) {
+      const kept = { ...fresh, ...(JSON.parse(saved) as StudioState) };
+      // Drafts are worked out from the product's details, so products made earlier get the current ones.
+      return { ...kept, customBuilds: kept.customBuilds.map((b) => ({ ...b, parts: draftParts(b, slug(b.name)) })) };
+    }
   } catch {
     // Blocked or unreadable storage: start afresh.
   }
