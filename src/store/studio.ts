@@ -864,7 +864,6 @@ export function captureSource(id: string, input: Capture): string | null {
   if (input.method === "notes" && !input.notes.trim()) return "Write at least one note.";
   const build = allBuilds(state).find((b) => b.id === source.buildId);
   const findings = extractFindings({ lines, notes: input.notes }, source.with, build, build && state.builds[build.id]);
-  const said = `${lines.map((l) => l.text).join(" ")} ${input.notes}`;
   const what = SOURCE_TYPES[type].label.toLowerCase();
   updateSource(
     id,
@@ -881,7 +880,7 @@ export function captureSource(id: string, input: Capture): string | null {
       speakers,
       findings,
       summary: summarise(findings),
-      guide: coverGuide(i.guide, said),
+      guide: coverGuide(i.guide, { lines, notes: input.notes }, findings),
     }),
     [
       me("document", type === "notes" ? `Added notes: ${source.title}` : `Added ${what} from ${partyLabel(source.with)}: ${source.title}`),

@@ -219,13 +219,69 @@ export function summarise(findings: SourceFinding[]): string[] {
   });
 }
 
-/** Which of the planned questions the conversation touched on. */
-export function coverGuide(guide: GuideQuestion[], text: string): GuideQuestion[] {
-  const said = words(text);
+/** Words that say nothing about what a question is asking. */
+const FILLER = new Set("always case client customer does instead need product quote right should some that this want which who you".split(" "));
+/** Different ways of saying the same thing. */
+const SAME: [RegExp, string][] = [
+  [/^(declin|avoid|never|exclu)/, "decline"],
+  [/^refer/, "refer"],
+  [/^canad/, "canada"],
+];
+
+function keywords(text: string): Set<string> {
+  // "US" the country is told apart from "us" by its capitals, so this comes before lower-casing.
+  const plain = text.replace(/\b(USA?|U\.S\.(A\.)?|United States|America)(?!\w)/g, "usa").replace(/\brun-?\s?off\b/gi, "runoff").toLowerCase();
+  const found = new Set<string>();
+  for (const w of plain.match(/[a-z]{3,}|\d+/g) ?? []) {
+    const same = SAME.find(([rule]) => rule.test(w))?.[1];
+    const stem = w.replace(/ies$/, "y").replace(/(ing|ed|s)$/, "").replace(/e$/, "");
+    if (same) found.add(same);
+    else if (![w, stem, `${stem}e`].some((x) => STOP.has(x) || FILLER.has(x))) found.add(stem);
+  }
+  return found;
+}
+
+const overlap = (question: Set<string>, text: string) => {
+  const said = keywords(text);
+  return question.size ? [...question].filter((w) => said.has(w)).length / question.size : 0;
+};
+
+/** Says something, rather than asking it, promising to find out, or not knowing. */
+const isAnswer = (text: string) => {
+  const kind = KIND_RULES.find(([, rule]) => rule.test(text))?.[0];
+  return !text.endsWith("?") && kind !== "question" && kind !== "action";
+};
+
+/**
+ * Which of the planned questions were answered. A question counts when something found settles its
+ * gap, when one sentence answers it, or when it was asked and the other person answered. When in
+ * doubt it stays uncovered: asking twice is safer than missing it.
+ */
+export function coverGuide(
+  guide: GuideQuestion[],
+  source: { lines: TranscriptLine[]; notes: string },
+  findings: SourceFinding[],
+): GuideQuestion[] {
+  const notes = source.notes.split("\n").map((n) => n.replace(/^[\s\-*•]+/, "").trim());
+  const answers = [...source.lines.map((l) => l.text), ...notes].flatMap(sentences).filter(isAnswer);
+  const settled = new Set(findings.flatMap((f) => (f.target.type === "issue" ? [f.target.id] : [])));
+
   return guide.map((g) => {
-    const asked = [...words(g.text)];
-    const hits = asked.filter((w) => said.has(w)).length;
-    return { ...g, covered: asked.length > 0 && hits / asked.length >= 0.5 };
+    const asks = keywords(g.text);
+    const concepts = Object.values(CONCEPT_WORDS).filter((rule) => rule.test(g.text));
+    const covered =
+      (g.issueId !== undefined && settled.has(g.issueId)) ||
+      answers.some((a) => concepts.some((rule) => rule.test(a)) || overlap(asks, a) > 0.5) ||
+      source.lines.some((line, i) => {
+        const reply = source.lines[i + 1];
+        return (
+          reply !== undefined &&
+          reply.speaker !== line.speaker &&
+          sentences(line.text).some((s) => s.endsWith("?") && overlap(asks, s) > 0.5) &&
+          sentences(reply.text).some(isAnswer)
+        );
+      });
+    return { ...g, covered };
   });
 }
 

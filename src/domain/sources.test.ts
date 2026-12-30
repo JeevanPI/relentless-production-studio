@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { P } from "@/data/people";
 import * as store from "@/store/studio";
-import { emailLines, parseEmail, parseTranscript, sortFile } from "@/domain/sources";
+import { coverGuide, draftGuide, emailLines, parseEmail, parseTranscript, sortFile } from "@/domain/sources";
 import { followUps, inbox } from "@/domain/studio";
 
 beforeEach(() => store.resetStudio());
@@ -72,6 +72,44 @@ describe("using a source", () => {
     store.acceptAllFindings("int-charity");
     expect(store.applySource("int-charity")).toBe(false);
     expect(inbox(store.getStudio()).some((x) => x.id === "int-charity-review")).toBe(true);
+  });
+});
+
+describe("which planned questions were covered", () => {
+  const ask = (question: string, notes: string, transcript = "") =>
+    coverGuide([{ id: "q", text: question }], { lines: parseTranscript(transcript).lines, notes }, [])[0].covered;
+  const US = "Should clients in the US or Canada be declined?";
+  const captured = () => get("int-pi").guide.filter((g) => g.covered).map((g) => g.id);
+
+  it("counts an answer in different words", () => {
+    expect(ask(US, "Always decline US customers")).toBe(true);
+    expect(ask("Which customers should always be declined?", "Never write scaffolders")).toBe(true);
+    expect(ask("When should a case be referred to you instead of quoted?", "Refer 2 or more claims in 5 years")).toBe(true);
+    expect(ask("Is run-off cover needed when a firm closes?", "Run off for six years")).toBe(true);
+  });
+  it("doesn't count a different answer, or words scattered across the conversation", () => {
+    expect(ask(US, "Always decline drone work")).toBe(false);
+    expect(ask(US, "That limit has served us well\nDecline drone work\nCanada is a big market")).toBe(false);
+    expect(ask("Who do you want to write, and who do you want to avoid?", "Always decline US customers")).toBe(false);
+  });
+  it("doesn't count a question nobody could answer", () => {
+    expect(ask(US, "Not sure if US clients are declined")).toBe(false);
+    expect(ask(US, "", `Alex: ${US}\nPriya: I need to check that.`)).toBe(false);
+    expect(ask(US, "", `Alex: ${US}`)).toBe(false);
+  });
+  it("counts a question that was asked and answered", () => {
+    expect(ask(US, "", `Alex: ${US}\nPriya: Yes, every time.`)).toBe(true);
+  });
+  it("counts a gap that something found will settle", () => {
+    store.captureSource("int-pi", { method: "notes", notes: "Refer 2 or more claims in 5 years\nAlways decline US customers" });
+    expect(captured()).toEqual(["g2"]);
+    store.resetStudio();
+    store.captureSource("int-pi", { method: "upload", file: "call.m4a", notes: "", told: "At the start" });
+    expect(captured()).toEqual(["g1", "g2", "g3", "g4", "g5"]);
+  });
+  it("starts with nothing covered on suggested questions", () => {
+    const guide = draftGuide(P.underwriter);
+    expect(coverGuide(guide, { lines: [], notes: "" }, []).some((g) => g.covered)).toBe(false);
   });
 });
 

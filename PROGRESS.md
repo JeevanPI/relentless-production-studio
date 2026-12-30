@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 65 unit tests, type check, lint and build all pass.
+- **Checks:** 71 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -60,6 +60,14 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**Interviews are part of the product, not a separate flow**
+- The interview page shows the product's own six steps, with Collect open, instead of three steps of its own. So do emails and notes.
+- Using what was found goes straight back to the product, at the step that needs the TPM next.
+- Adding the conversation comes first. The questions are an optional list to have on the call, and can be copied.
+- The questions can't be ticked any more. The Analyst agent works out which were covered, and replaced the ticks anyway.
+- A planned question counts as covered when it was answered: by something that settles its gap, by one sentence on the same
+  point, or by a reply when it was asked. Before, it only counted shared words, and missed "decline" for "declined".
 
 **Referral rules for each class**
 - Each class now has 4 to 7 referral rules of its own, such as empty buildings for Property. They show in Draft and build and
