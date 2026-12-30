@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { P } from "@/data/people";
+import * as store from "@/store/studio";
+import { emailLines, parseEmail, parseTranscript, sortFile } from "@/domain/sources";
+import { followUps, inbox } from "@/domain/studio";
+
+beforeEach(() => store.resetStudio());
+const get = (id: string) => store.getStudio().sources.find((i) => i.id === id)!;
+
+describe("reading transcripts", () => {
+  it("reads WebVTT with speaker names, joining cut sentences", () => {
+    const { lines, speakers } = parseTranscript(
+      "WEBVTT\n\n1\n00:00:05.000 --> 00:00:08.000\n<v Priya Nair>Refer anyone with\n\n2\n00:00:08.000 --> 00:00:10.000\n<v Priya Nair>two claims.</v>\n\n00:01:00.000 --> 00:01:02.000\n<v Alex>Thanks.</v>",
+    );
+    expect(lines).toMatchObject([{ at: 5, text: "Refer anyone with two claims." }, { at: 60, text: "Thanks." }]);
+    expect(Object.values(speakers)).toEqual(["Priya Nair", "Alex"]);
+  });
+  it("reads SRT, inline names, and name-then-time exports", () => {
+    expect(parseTranscript("1\n00:00:01,000 --> 00:00:02,000\nHello there.").lines[0]).toMatchObject({ at: 1, text: "Hello there." });
+    expect(parseTranscript("[02:10] Priya: Decline it.\nAlex: Why?").lines).toMatchObject([{ at: 130, text: "Decline it." }, { text: "Why?" }]);
+    const otter = parseTranscript("Priya Nair  0:12\nWe need run-off.\n\nAlex Morgan  0:20\nUnderstood.");
+    expect(otter.lines).toMatchObject([{ at: 12 }, { at: 20 }]);
+    expect(Object.values(otter.speakers)).toEqual(["Priya Nair", "Alex Morgan"]);
+  });
+});
+
+describe("using a source", () => {
+  it("needs people to have been told before a recording is used", () => {
+    expect(store.captureSource("int-pi", { method: "upload", file: "a.m4a", notes: "" })).toMatch(/told/);
+    expect(get("int-pi").status).toBe("planned");
+  });
+
+  it("settles gaps, concepts and parts, and creates questions and actions, without retyping", () => {
+    expect(store.captureSource("int-pi", { method: "upload", file: "call.m4a", notes: "Wants a referral report each month", told: "At the start" })).toBeNull();
+    const i = get("int-pi");
+    expect(i.sample).toBe(true);
+    const targets = i.findings.map((f) => ("id" in f.target ? f.target.id : f.target.type));
+    expect(targets).toEqual(expect.arrayContaining(["contract", "us", "sof", "mi"]));
+    expect(i.findings.filter((f) => !f.fromNotes).every((f) => i.transcript.some((l) => l.id === f.lineId))).toBe(true);
+    expect(store.applySource("int-pi")).toBe(false); // nothing checked yet
+    store.acceptAllFindings("int-pi");
+    expect(store.applySource("int-pi")).toBe(true);
+    const pi = store.getStudio().builds["pi-tech"];
+    expect(pi.issues.contract.status).toBe("settled");
+    expect(pi.issues.us.status).toBe("settled");
+    expect(pi.concepts.sof).toBe("needed");
+    expect(pi.artefacts.interview.status).toBe("draft");
+    expect(pi.questions.length).toBeGreaterThan(0);
+    expect(followUps(store.getStudio()).some((w) => w.type === "action")).toBe(true);
+    expect(store.applySource("int-pi")).toBe(false); // only once
+  });
+
+  it("sends a question to the insurer when that's who has to answer it", () => {
+    store.captureSource("int-pi", { method: "upload", file: "call.m4a", notes: "", told: "At the start" });
+    const question = get("int-pi").findings.find((f) => f.kind === "question");
+    expect(question?.target).toEqual({ type: "person", party: { role: "insurer", carrier: "Zurich" } });
+  });
+
+  it("discarded items are never used", () => {
+    store.captureSource("int-pi", { method: "notes", notes: "Refer one contract above 40% of fee income\nMonthly report please" });
+    const [first, second] = get("int-pi").findings;
+    expect(first.target).toEqual({ type: "issue", id: "contract" });
+    store.updateFinding("int-pi", first.id, { status: "discarded" });
+    store.updateFinding("int-pi", second.id, { status: "accepted" });
+    store.applySource("int-pi");
+    expect(store.getStudio().builds["pi-tech"].issues.contract).toBeUndefined();
+  });
+
+  it("must be linked to a product first, and shows in the inbox", () => {
+    store.acceptAllFindings("int-charity");
+    expect(store.applySource("int-charity")).toBe(false);
+    expect(inbox(store.getStudio()).some((x) => x.id === "int-charity-review")).toBe(true);
+  });
+});
+
+describe("reading emails", () => {
+  it("reads a saved email, without the greeting, signature or older messages", () => {
+    const raw = [
+      "From: Tom Whitfield <tom@example.com>", "Subject: =?utf-8?Q?Fees_up_to_=C2=A31m?=", "Date: Mon, 5 Jan 2026 09:10:00 +0000",
+      'Content-Type: multipart/alternative; boundary="b1"', "", "--b1", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "",
+      "Hi Alex,", "", "The maximum fee income is =C2=A31m for =", "contractors.", "", "- Decline US clients.", "- I'll send the letter by Friday.", "", "Kind regards", "Tom", "",
+      "On Fri, 2 Jan 2026 Alex wrote:", "> Never mind this", "--b1", "Content-Type: text/html", "", "<p>Same again</p>", "--b1--",
+    ].join("\r\n");
+    expect(parseEmail(raw)).toMatchObject({ from: "Tom Whitfield", subject: "Fees up to £1m", sentAt: "2026-01-05T09:10:00.000Z" });
+    const { lines, speakers } = emailLines(raw, "Someone");
+    expect(lines.map((l) => l.text)).toEqual(["The maximum fee income is £1m for contractors.", "Decline US clients.", "I'll send the letter by Friday."]);
+    expect(speakers.s1).toBe("Tom Whitfield");
+  });
+
+  it("reads one pasted with no headings", () => {
+    expect(emailLines("Hello Alex,\nRefer anyone with\ntwo claims.\n\nThanks,\nPriya", "Priya Nair").lines.map((l) => l.text)).toEqual(["Refer anyone with two claims."]);
+  });
+
+  it("puts an email's items where they belong on the product", () => {
+    const { id } = store.addSource(
+      { type: "email", title: "Contracts", with: P.underwriter, buildId: "pi-tech", at: new Date().toISOString() },
+      { method: "email", text: "Refer one contract above 40% of fee income.", notes: "" },
+    );
+    expect(get(id!).findings[0].target).toEqual({ type: "issue", id: "contract" });
+  });
+
+  it("keeps nothing when an email has no words", () => {
+    const before = store.getStudio().sources.length;
+    expect(store.addSource({ type: "email", title: "Empty", with: P.underwriter, at: new Date().toISOString() }, { method: "email", text: "Hi,", notes: "" }).error).toBeTruthy();
+    expect(store.getStudio().sources).toHaveLength(before);
+  });
+});
+
+describe("sorting what the TPM adds", () => {
+  const ids = ["authority", "rating", "guidelines", "questions", "wording", "templates"];
+  it.each([
+    ["Zurich authority letter v2.pdf", "", "doc:authority"],
+    ["PI rating workbook.xlsx", "", "doc:rating"],
+    ["policy-wording.docx", "", "doc:wording"],
+    ["scan0001.pdf", "", ""],
+    ["Teams call.mp4", "", "interview"],
+    ["WhatsApp voice note.ogg", "", "voice"],
+    ["call.vtt", "", "transcript"],
+    ["Re fees.eml", "", "email"],
+    ["export.txt", "From: Tom\nSubject: Fees\n\nHello", "email"],
+    ["otter.txt", "Priya Nair  0:12\nRefer it.\n\nAlex Morgan  0:20\nWhy?", "transcript"],
+    ["thoughts.txt", "Refer big contracts", "notes"],
+  ])("%s", (name, text, what) => expect(sortFile(name, text, ids)).toBe(what));
+});

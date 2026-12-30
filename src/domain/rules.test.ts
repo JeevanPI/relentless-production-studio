@@ -1,0 +1,213 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { makeBuild, makeVariant } from "@/data/buildTemplate";
+import { P, TPM_NAME } from "@/data/people";
+import { draftMessage } from "@/domain/messages";
+import * as store from "@/store/studio";
+import { buildSignOffBlock, buildReadiness, currentBuildStep, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
+import { allBuilds, allChanges, buildActions, checksFor, inbox, liveProducts, followUps, followUpsByPerson, waitingOn } from "@/domain/studio";
+
+const build = (id: string) => ({ b: allBuilds(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().builds[id] });
+const change = (id: string) => ({ c: allChanges(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().changes[id] });
+
+beforeEach(() => store.resetStudio());
+
+/** Takes a new product from the brief to "ready for the TPM to sign". */
+function readyProduct(trading: "referrals" | "aggregator" = "referrals") {
+  const id = store.createProduct(
+    { name: "Test product", line: "Cyber", carrier: "AXA", trading, brief: "x".repeat(130), variants: [makeVariant("Standard", trading)] },
+    {},
+  );
+  const { b } = build(id);
+  for (const a of b.artefacts) if (a.id !== "brief") store.addDocument(id, a.id, `${a.id}.pdf`);
+  for (const i of b.issues) store.settleIssue(id, i.id, "accepted", i.suggestion);
+  for (const c of b.concepts) if (c.verdict === "to_confirm") store.setConcept(id, c.id, "not_needed");
+  for (const m of b.mapping) if (!m.suggested) store.setMapping(id, m.id, m.options[0]);
+  for (const p of b.parts) store.approvePart(id, p.id);
+  for (const a of b.artefacts) store.signDocument(id, a.id);
+  store.runBuildTests(id);
+  store.fixBuildTest(id, "pricing");
+  store.runBuildTests(id);
+  return id;
+}
+
+describe("new products", () => {
+  it("goes from brief to live, and joins the live products", () => {
+    const id = readyProduct();
+    store.signBuild(id, "tpm");
+    store.signBuild(id, "underwriter");
+    expect(store.signBuild(id, "insurer")).toBe(false); // no pack yet
+    const pack = followUps(store.getStudio()).filter((f) => f.workId === id && f.pack);
+    expect(pack).toHaveLength(1);
+    store.markAsked(pack);
+    expect(store.signBuild(id, "insurer")).toBe(true);
+    expect(store.goLive(id)).toBe(false); // no date yet
+    store.setBuildDate(id, new Date().toISOString());
+    expect(store.goLive(id)).toBe(true);
+    expect(liveProducts(store.getStudio())).toHaveLength(8);
+    expect(buildActions(build(id).b, build(id).s)).toHaveLength(0);
+  });
+
+  it("has no draft to approve until the document it's built from is added", () => {
+    const id = store.createProduct({ name: "Empty", line: "Cyber", carrier: "AXA", trading: "referrals", brief: "Cyber", variants: [makeVariant("Standard", "referrals")] }, {});
+    for (const p of build(id).b.parts) store.approvePart(id, p.id);
+    expect(build(id).b.parts.every((p) => build(id).s.parts[p.id].status === "drafted")).toBe(true);
+    store.addDocument(id, "rating", "workbook.xlsx");
+    store.approvePart(id, "rating");
+    expect(build(id).s.parts.rating.status).toBe("approved");
+  });
+
+  it("sends every case on a manually traded product to an underwriter, unless it's declined", () => {
+    const b = makeBuild({ name: "Fleet", line: "Haulage Motor Fleet", carrier: "Zurich", trading: "manual", brief: "Fleet", variants: [makeVariant("Standard", "manual")] });
+    expect(b.concepts.find((c) => c.id === "sof")!.verdict).toBe("not_needed");
+    expect(b.parts.find((p) => p.id === "rules")!.rows.filter((r) => r[2] === "Refer")).toHaveLength(1);
+    // One question has to be answered whatever the case, and every answer to it refers.
+    const questions = b.journey.pages.flatMap((p) => p.questions);
+    expect(questions.some((q) => q.options.every((o) => o.outcome === "refer"))).toBe(true);
+  });
+
+  it("keeps the sign-off order and stops the pack going early", () => {
+    const id = readyProduct();
+    expect(store.signBuild(id, "underwriter")).toBe(false);
+    const approvals = () => followUps(store.getStudio()).filter((f) => f.workId === id && f.type === "signoff");
+    expect(approvals()).toHaveLength(0);
+    store.signBuild(id, "tpm");
+    expect(approvals().map((f) => f.party.role)).toEqual(["underwriter"]);
+  });
+
+  it("won't let anyone sign while a test fails", () => {
+    const { b, s } = build("mlp-startups");
+    expect(testStatus(s)).toBe("failed");
+    expect(buildSignOffBlock(b, s, "tpm")).toBe("Some tests are failing");
+  });
+
+  it("clears sign-offs and makes tests stale when a part is sent back", () => {
+    store.sendBackPart("property-landlords", "rules", "Refer flats above shops", true);
+    const { b, s } = build("property-landlords");
+    expect(s.signedOff).toEqual({});
+    expect(s.asked).toEqual({});
+    expect(testStatus(s)).toBe("stale");
+    expect(currentBuildStep(b, s)).toBe("build");
+    expect(store.getStudio().lessons[0]).toMatchObject({ text: "Refer flats above shops", status: "proposed" });
+  });
+
+  it("clears sign-offs when a document is replaced, and reopens only the parts it affects", () => {
+    store.replaceDocument("property-landlords", "rating", "v2.xlsx");
+    const { s } = build("property-landlords");
+    expect(s.signedOff).toEqual({});
+    expect(s.parts.rating.status).toBe("drafted");
+    expect(s.parts.questions.status).toBe("approved");
+  });
+
+  it("needs every document signed before the product can be", () => {
+    const id = readyProduct();
+    store.replaceDocument(id, "templates", "new.docx");
+    store.approvePart(id, "documents");
+    store.runBuildTests(id);
+    expect(buildReadiness(build(id).b, build(id).s)).toBe("1 document not approved yet");
+  });
+
+  it("needs every aggregator field matched before the mapping is approved", () => {
+    expect(store.approvePart("cyber-sole", "aggregator")).toBe(false);
+    store.setMapping("cyber-sole", "territory", "post_code");
+    expect(store.approvePart("cyber-sole", "aggregator")).toBe(true);
+  });
+
+  it("closes a gap when the TPM records the answer", () => {
+    store.addQuestion("pi-tech", P.underwriter, "What threshold?", "contract");
+    const question = () => followUps(store.getStudio()).find((f) => f.type === "question")!;
+    expect(question().askedAt).toBeUndefined();
+    store.markAsked([question()]);
+    expect(waitingOn(store.getStudio()).some((f) => f.id === question().id)).toBe(true);
+    store.answerQuestion("pi-tech", build("pi-tech").s.questions[0].id, "40%");
+    expect(build("pi-tech").s.issues.contract).toMatchObject({ status: "settled", decision: "40%" });
+  });
+
+  it("can't go live without sign-offs", () => {
+    const { b, s } = build("property-landlords");
+    expect(goLiveBlock(b, s)).toBe("2 approvals still needed");
+  });
+});
+
+describe("changes", () => {
+  it("counts the impact of the vulnerable-customer change", () => {
+    const counts = impactCounts(change("ch-104").c);
+    expect(counts).toMatchObject({ products: 7, agent: 21, people: 16 });
+  });
+
+  it("holds the release until people's tasks and the earlier change are done", () => {
+    const { c } = change("ch-104");
+    for (const f of c.findings) store.decideFinding(c.id, f.id, "accepted", f.suggestion);
+    store.approveEdits(c.id);
+    store.runChangeTests(c.id);
+    store.fixChangeTest(c.id, "referral");
+    store.runChangeTests(c.id);
+    for (const s of c.signOffs) expect(store.signChange(c.id, s.id)).toBe(true);
+    store.setChangeDate(c.id, new Date().toISOString());
+    expect(store.releaseChange(c.id)).toBe(false);
+    for (const t of c.tasks) store.completeTask(c.id, t.id, true);
+    expect(checksFor(store.getStudio(), c).filter((x) => !x.done).map((x) => x.id)).toEqual(["after-ch-103"]);
+    store.signChange("ch-103", "axa");
+    store.completeTask("ch-103", "rates", true);
+    store.setChangeDate("ch-103", new Date().toISOString());
+    expect(store.releaseChange("ch-103")).toBe(true);
+    expect(store.releaseChange(c.id)).toBe(true);
+    const mlp = liveProducts(store.getStudio()).find((p) => p.id === "mlp-companies")!;
+    expect(mlp).toMatchObject({ version: 11, questions: 48, ratingVersion: "MLP workbook v5" });
+  });
+
+  it("re-tests a platform fix once its edits are approved", () => {
+    store.decideFinding("ch-105", "cause", "accepted", "ok");
+    store.approveEdits("ch-105");
+    expect(testStatus(change("ch-105").s)).toBe("stale");
+    store.runChangeTests("ch-105");
+    expect(testStatus(change("ch-105").s)).toBe("passed");
+  });
+
+  it("flags work in progress on the same products when a change is raised", () => {
+    const id = store.raiseChange({ title: "New rule", summary: "", source: "Authority change", kind: "rule", raisedBy: "Me", productIds: ["mlp-companies"] });
+    const { c } = change(id);
+    expect(c.ref).toBe("CH-106");
+    expect(c.findings.filter((f) => f.after)).toHaveLength(2);
+  });
+});
+
+describe("one user", () => {
+  it("records everything as done by the TPM or an agent, never by anyone else", () => {
+    const { b } = build("property-landlords");
+    store.signBuild(b.id, "underwriter", 'Email, 3 Jan: "Approved"');
+    expect(build(b.id).s.evidence.underwriter).toContain("Email");
+    expect(new Set(store.getStudio().events.filter((e) => !e.agent).map((e) => e.person))).toEqual(new Set([TPM_NAME]));
+  });
+
+  it("puts everything needed from one person in one message, and notes when it was sent", () => {
+    const zurich = followUpsByPerson(store.getStudio()).find((p) => p.party.carrier === "Zurich")!;
+    expect(zurich.items.length).toBeGreaterThan(1);
+    const text = draftMessage(zurich.items);
+    expect(text).toMatch(/^Hi Tom,/);
+    for (const i of zurich.items) expect(text).toContain(i.ask);
+    store.markAsked(zurich.items);
+    const after = followUpsByPerson(store.getStudio()).find((p) => p.party.carrier === "Zurich")!;
+    expect(after.items.every((i) => i.askedAt)).toBe(true);
+  });
+
+  it("reminds the TPM to chase late replies", () => {
+    expect(inbox(store.getStudio()).some((i) => i.kind === "chase" && i.title === "Chase Priya Nair")).toBe(true);
+  });
+
+  it("clears approvals on a new version, but not the tasks people were asked to do", () => {
+    store.sendBackEdit("ch-104", change("ch-104").c.edits[0].id, "Shorter");
+    expect(change("ch-104").s.asked).toHaveProperty("task:training");
+  });
+});
+
+describe("inbox", () => {
+  it("puts a break on live products first", () => {
+    expect(inbox(store.getStudio())[0].workId).toBe("ch-105");
+  });
+
+  it("writes every action to the audit trail", () => {
+    const before = store.getStudio().events.length;
+    store.setConcept("pi-tech", "sof", "needed");
+    expect(store.getStudio().events.length).toBe(before + 1);
+  });
+});

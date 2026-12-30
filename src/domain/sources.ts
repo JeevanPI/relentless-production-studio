@@ -1,0 +1,402 @@
+import type {
+  Build,
+  BuildState,
+  FindingTarget,
+  GuideQuestion,
+  Source,
+  SourceFinding,
+  SourceFindingKind,
+  Party,
+  TranscriptLine,
+} from "@/data/types";
+import { P, partyName } from "@/data/people";
+import { openIssues, unsettledConcepts } from "@/domain/rules";
+
+/**
+ * Turns anything the TPM gathered into things they can use. Emails, transcripts and notes are really
+ * read here, with simple word rules standing in for the AI. Audio gets a sample transcript instead
+ * (`data/sources.ts`), because speech-to-text isn't connected.
+ */
+
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function seconds(stamp: string): number {
+  return Math.floor(
+    stamp
+      .replace(",", ".")
+      .split(":")
+      .reduce((total, part) => total * 60 + Number(part), 0),
+  );
+}
+
+export function clock(at: number): string {
+  const h = Math.floor(at / 3600);
+  const m = Math.floor((at % 3600) / 60);
+  const s = String(at % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+const TIME = String.raw`(?:\d{1,2}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?`;
+const CUE = new RegExp(`^(${TIME})\\s*-->\\s*${TIME}`);
+/** "[02:10] Priya: text", "02:10 Priya: text" or "Priya: text". */
+const INLINE = new RegExp(String.raw`^(?:\[?(${TIME})\]?\s+)?([\p{Lu}][\p{L}'’.\- ]{0,40}?)(?:\s*\(([^)]*)\))?:\s+(.+)$`, "u");
+/** "Priya Nair  02:10", with the words on the next line, as Otter and Teams export it. */
+const HEADER = new RegExp(String.raw`^([\p{Lu}][\p{L}'’.\- ]{0,40}?)\s+(${TIME})$`, "u");
+const TIME_ONLY = new RegExp(`^\\[?(${TIME})\\]?\\s+(.+)$`);
+
+/** Reads WebVTT, SRT, and the plain-text exports of common note-takers. */
+export function parseTranscript(raw: string): {
+  lines: TranscriptLine[];
+  speakers: Record<string, string>;
+} {
+  const lines: TranscriptLine[] = [];
+  const speakers: Record<string, string> = {};
+  const keyFor = (name: string) => {
+    const known = Object.keys(speakers).find((k) => speakers[k] === name);
+    if (known) return known;
+    const key = `s${Object.keys(speakers).length + 1}`;
+    speakers[key] = name;
+    return key;
+  };
+  let at: number | null = null;
+  let current = "";
+
+  const add = (name: string, text: string, time: number | null) => {
+    const clean = text.replace(/<[^>]+>/g, "").trim();
+    if (!clean) return;
+    const speaker = keyFor(name || "Speaker 1");
+    const last = lines[lines.length - 1];
+    // Captions cut sentences in half; join a line to the one before when it carries on.
+    if (last && last.speaker === speaker && !/[.!?]["'”’]?$/.test(last.text)) {
+      last.text += ` ${clean}`;
+      return;
+    }
+    lines.push({ id: `l${lines.length + 1}`, speaker, at: time, text: clean });
+  };
+
+  for (const row of raw.replace(/\r/g, "").split("\n")) {
+    const line = row.trim();
+    if (!line || /^WEBVTT/.test(line) || /^\d+$/.test(line) || /^(NOTE|STYLE)\b/.test(line)) continue;
+    const cue = CUE.exec(line);
+    if (cue) {
+      at = seconds(cue[1]);
+      continue;
+    }
+    const voice = /^<v(?:\.[^\s>]*)?\s+([^>]+)>(.*)$/.exec(line);
+    if (voice) {
+      current = voice[1].trim();
+      add(current, voice[2], at);
+      continue;
+    }
+    const header = HEADER.exec(line);
+    if (header) {
+      current = header[1].trim();
+      at = seconds(header[2]);
+      continue;
+    }
+    const inline = INLINE.exec(line);
+    if (inline) {
+      current = inline[2].trim();
+      if (inline[1]) at = seconds(inline[1]);
+      add(current, inline[4], at);
+      continue;
+    }
+    const timed = TIME_ONLY.exec(line);
+    if (timed) at = seconds(timed[1]);
+    add(current, timed ? timed[2] : line, at);
+  }
+  return { lines, speakers };
+}
+
+const KIND_RULES: [SourceFindingKind, RegExp][] = [
+  ["action", /\b(i['’]ll|i will|can you|could you|please|we['’]ll) (send|share|check|ask|find|confirm|get|email|speak|update)\b|^action\b/i],
+  ["question", /\b(not sure|don['’]t know|need to (check|confirm|ask)|to be confirmed|tbc|find out|open question)\b|^question\b/i],
+  ["decision", /\b(agreed|decided|let['’]s (go with|use|say)|we['’]ll (go with|use)|final answer|happy with)\b|^decision\b/i],
+  ["requirement", /\b(must|needs?|refer|decline|never|always|only|maximum|minimum|at least|no more than|up to|avoid|want|excess|limit|cover)\b/i],
+];
+
+const PART_RULES: [string, RegExp][] = [
+  ["mi", /\b(report|reporting|management information|captured?)\b/i],
+  ["rating", /\b(price|pricing|premium|excess|loading|discount|rate)\b/i],
+  ["documents", /\b(wording|schedule|quote document|template|pdf|endorsement)\b/i],
+  ["rules", /\b(refer|decline|never|avoid|accept|claims?|territor(y|ies)|US|Canada|limit|turnover|trading)\b/i],
+  ["questions", /\b(ask|question|form|broker)\b/i],
+];
+
+const STOP = new Set("about above after also and any are ask based because been between but can case cover does every fee for from give had has have income into isn like more much need number one only other our out over per than that the their them then there they this two under until use what when where which will with within without would year years your".split(" "));
+
+const words = (text: string) =>
+  new Set(
+    (text.toLowerCase().match(/[a-z]{4,}|us\b|\d+/g) ?? [])
+      .filter((w) => !STOP.has(w))
+      .map((w) => w.replace(/(ian|s)$/, "")),
+  );
+
+const CONCEPT_WORDS: Record<string, RegExp> = {
+  runoff: /\brun-?\s?off\b/i,
+  retro: /\bretroactive\b/i,
+  sof: /\bstatement of facts?\b/i,
+  aggregator: /\baggregator\b/i,
+  vulnerable: /\bvulnerable\b/i,
+};
+
+/** Best guess at where a finding belongs. The TPM can change it. */
+export function suggestTarget(
+  text: string,
+  kind: SourceFindingKind,
+  who: Party,
+  build?: Build,
+  state?: BuildState,
+): FindingTarget {
+  if (kind === "action") return { type: "person", party: who };
+  // The TPM can't answer their own question, so it goes to the person who usually knows.
+  if (kind === "question" && who.role === "tpm") who = P.underwriter;
+  if (kind === "question") {
+    // "I need to check with the insurer" is a question for the insurer, not for whoever said it.
+    const carrier = build?.carrier;
+    if (carrier && (/\binsurer\b/i.test(text) || text.toLowerCase().includes(carrier.toLowerCase())))
+      return { type: "person", party: P.insurer(carrier) };
+    if (/\b(actuary|workbook)\b/i.test(text)) return { type: "person", party: P.actuary };
+    return { type: "person", party: who };
+  }
+  if (build && state) {
+    const concept = unsettledConcepts(build, state).find((c) => CONCEPT_WORDS[c.id]?.test(text));
+    if (concept) return { type: "concept", id: concept.id };
+    const mine = words(text);
+    const issue = openIssues(build, state).find((i) => {
+      const theirs = words(`${i.title} ${i.suggestion}`);
+      return [...theirs].filter((w) => mine.has(w)).length >= 2;
+    });
+    if (issue) return { type: "issue", id: issue.id };
+  }
+  return { type: "part", id: PART_RULES.find(([, rule]) => rule.test(text))?.[0] ?? "rules" };
+}
+
+function sentences(text: string): string[] {
+  return text.match(/[^.!?\n]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) ?? [];
+}
+
+export function extractFindings(
+  source: { lines: TranscriptLine[]; notes: string },
+  who: Party,
+  build?: Build,
+  state?: BuildState,
+): SourceFinding[] {
+  const found: SourceFinding[] = [];
+  const consider = (text: string, extra: Partial<SourceFinding>, fallback?: SourceFindingKind) => {
+    if (text.endsWith("?") || (text.length < 12 && !fallback)) return;
+    const kind = KIND_RULES.find(([, rule]) => rule.test(text))?.[0] ?? fallback;
+    if (!kind) return;
+    const clean = text.replace(/^(action|question|decision|requirement)\s*[:-]\s*/i, "");
+    found.push({
+      id: uid(),
+      kind,
+      text: clean.charAt(0).toUpperCase() + clean.slice(1),
+      target: suggestTarget(clean, kind, who, build, state),
+      status: "open",
+      ...extra,
+    });
+  };
+  for (const line of source.lines) for (const s of sentences(line.text)) consider(s, { lineId: line.id });
+  // The TPM wrote each note down on purpose, so every one is kept.
+  for (const row of source.notes.split("\n")) {
+    const note = row.replace(/^[\s\-*•]+/, "").trim();
+    if (note) consider(note, { fromNotes: true }, "requirement");
+  }
+  return found;
+}
+
+export function summarise(findings: SourceFinding[]): string[] {
+  const label: Record<SourceFindingKind, string> = {
+    requirement: "What they need",
+    decision: "Agreed",
+    question: "Still to find out",
+    action: "Next",
+  };
+  return (Object.keys(label) as SourceFindingKind[]).flatMap((kind) => {
+    const items = findings.filter((f) => f.kind === kind).slice(0, 2);
+    return items.length ? [`${label[kind]}: ${items.map((f) => f.text.replace(/\.$/, "")).join("; ")}.`] : [];
+  });
+}
+
+/** Which of the planned questions the conversation touched on. */
+export function coverGuide(guide: GuideQuestion[], text: string): GuideQuestion[] {
+  const said = words(text);
+  return guide.map((g) => {
+    const asked = [...words(g.text)];
+    const hits = asked.filter((w) => said.has(w)).length;
+    return { ...g, covered: asked.length > 0 && hits / asked.length >= 0.5 };
+  });
+}
+
+/** Questions worth asking next, from what is still open on the product. */
+export function draftGuide(who: Party, build?: Build, state?: BuildState): GuideQuestion[] {
+  const always = [
+    "Who do you want to write, and who do you want to avoid?",
+    "When should a case be referred to you instead of quoted?",
+    "Which customers should always be declined?",
+  ];
+  const open =
+    build && state
+      ? [
+          ...openIssues(build, state)
+            .filter((i) => i.ask.role === who.role)
+            .map((i) => ({ text: `${i.title}: ${i.suggestion} Is that right?`, issueId: i.id })),
+          ...unsettledConcepts(build, state).map((c) => ({
+            text: `Does this product need ${c.name.charAt(0).toLowerCase()}${c.name.slice(1)}?`,
+            issueId: undefined,
+          })),
+        ]
+      : [];
+  return [
+    ...open,
+    ...(who.role === "underwriter" ? always.map((text) => ({ text, issueId: undefined })) : []),
+  ].map((q) => ({ id: uid(), ...q }));
+}
+
+export const acceptedFindings = (i: Source) => i.findings.filter((f) => f.status === "accepted");
+export const openFindingsIn = (i: Source) => i.findings.filter((f) => f.status === "open");
+
+export function fileBlock(i: Source): string | null {
+  if (!i.buildId) return "Choose which product this is for";
+  const open = openFindingsIn(i).length;
+  if (open) return `${open} ${open === 1 ? "item" : "items"} still to check`;
+  return acceptedFindings(i).length ? null : "Keep at least one item";
+}
+
+export const DEFAULT_PARTY = P.underwriter;
+
+/* ----------------------------------------------------------------------------- emails -- */
+
+const utf8 = (bytes: string, charset = "utf-8") => {
+  const data = Uint8Array.from(bytes, (c) => c.charCodeAt(0));
+  try {
+    return new TextDecoder(charset).decode(data);
+  } catch {
+    return new TextDecoder().decode(data);
+  }
+};
+const fromQuoted = (text: string, charset?: string) =>
+  // Encoded bytes only: a file saved as plain text already has its real characters.
+  text.replace(/=\r?\n/g, "").replace(/(?:=[0-9A-F]{2})+/gi, (run) => utf8(run.replace(/=(..)/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))), charset));
+const fromBase64 = (text: string, charset?: string) => {
+  try {
+    return utf8(atob(text.replace(/\s/g, "")), charset);
+  } catch {
+    return "";
+  }
+};
+
+/** "=?utf-8?Q?Fees_=C2=A31m?=", as mail programs write anything beyond plain English in a header. */
+const header = (text = "") =>
+  text.replace(/=\?([^?]+)\?([QB])\?([^?]*)\?=\s*/gi, (_, charset: string, how: string, word: string) =>
+    how.toUpperCase() === "B" ? fromBase64(word, charset) : fromQuoted(word.replace(/_/g, " "), charset),
+  );
+
+function headersOf(block: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const line of block.replace(/\n[ \t]+/g, " ").split("\n")) {
+    const match = /^([\w-]+):\s*(.*)$/.exec(line);
+    if (match) found[match[1].toLowerCase()] ??= match[2].trim();
+  }
+  return found;
+}
+
+/** The readable text of a message or one of its parts; an attachment gives nothing. */
+function bodyOf(headers: Record<string, string>, body: string): string {
+  const type = headers["content-type"] ?? "text/plain";
+  const boundary = /boundary="?([^";]+)"?/i.exec(type)?.[1];
+  if (boundary) {
+    const parts = body.split(`--${boundary}`).slice(1).map((part) => {
+      const [head, ...rest] = part.replace(/^\n/, "").split("\n\n");
+      return { headers: headersOf(head), body: rest.join("\n\n") };
+    });
+    const readable = parts.filter((p) => !/^attachment/i.test(p.headers["content-disposition"] ?? ""));
+    const plain = readable.find((p) => /^(text\/plain|multipart)/i.test(p.headers["content-type"] ?? "text/plain")) ?? readable[0];
+    return plain ? bodyOf(plain.headers, plain.body) : "";
+  }
+  const charset = /charset="?([^";\s]+)/i.exec(type)?.[1];
+  const how = headers["content-transfer-encoding"]?.toLowerCase();
+  const text = how === "base64" ? fromBase64(body, charset) : how === "quoted-printable" ? fromQuoted(body, charset) : body;
+  if (!/^text\/html/i.test(type)) return text;
+  const page = new DOMParser().parseFromString(text.replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, "$&\n"), "text/html");
+  page.querySelectorAll("style, script").forEach((e) => e.remove());
+  return page.body.textContent ?? "";
+}
+
+/** Reads a saved .eml file, or an email copied and pasted with or without its headings. */
+export function parseEmail(raw: string): { from: string; subject: string; sentAt?: string; body: string } {
+  const text = raw.replace(/\r/g, "").trim();
+  const headed = /^(from|to|subject|date|sent|received|return-path|delivered-to|mime-version|message-id|x-[\w-]+):/i.test(text);
+  if (!headed) return { from: "", subject: "", body: text };
+  const gap = text.indexOf("\n\n");
+  const headers = headersOf(gap < 0 ? text : text.slice(0, gap));
+  const date = new Date(headers.date ?? headers.sent ?? "");
+  return {
+    from: header(headers.from).replace(/<[^>]*>/g, "").replace(/"/g, "").trim(),
+    subject: header(headers.subject),
+    sentAt: Number.isNaN(+date) || date > new Date() ? undefined : date.toISOString(),
+    // Copied emails often have no blank line: whatever isn't a heading is the message.
+    body: gap < 0 ? text.split("\n").filter((l) => !/^(from|to|cc|subject|date|sent):/i.test(l)).join("\n") : bodyOf(headers, text.slice(gap + 2)),
+  };
+}
+
+const QUOTED_FROM = /^(on .+ wrote:|-{2,}\s*original message|_{10,}|from: .+)/i;
+const SIGN_OFF = /^(kind |best |warm |many )?(regards|wishes|thanks|thank you|cheers)[,.!]?$|^-- ?$/i;
+
+/** The new words in an email: no greeting, signature, or older messages quoted underneath. */
+export function emailLines(raw: string, sender: string): { lines: TranscriptLine[]; speakers: Record<string, string> } {
+  const { from, body } = parseEmail(raw);
+  const lines: TranscriptLine[] = [];
+  let open = false;
+  for (const row of body.split("\n")) {
+    const line = row.trim();
+    if (QUOTED_FROM.test(line) || (lines.length && SIGN_OFF.test(line))) break;
+    if (!line) open = false;
+    if (!line || line.startsWith(">") || /^(hi|hello|dear|morning|good (morning|afternoon))\b[^.?!]{0,30}[,!]?$/i.test(line)) continue;
+    const bullet = /^([-*•]|\d+[.)])\s+/.test(line);
+    const clean = line.replace(/^([-*•]|\d+[.)])\s+/, "");
+    if (open && !bullet) lines[lines.length - 1].text += ` ${clean}`;
+    else lines.push({ id: `l${lines.length + 1}`, speaker: "s1", at: null, text: clean });
+    open = true;
+  }
+  return { lines, speakers: { s1: from || sender } };
+}
+
+/* ---------------------------------------------------------------------------- sorting -- */
+
+/** What a file or piece of text is: one of the product's documents, or a kind of source. */
+export type Sorted = `doc:${string}` | "interview" | "transcript" | "voice" | "email" | "notes" | "";
+
+const DOCUMENT_WORDS: [string, RegExp][] = [
+  ["aggregator-spec", /aggregator|partner.?(spec|field|definition)/i],
+  ["authority", /authority|binder|capacity/i],
+  ["rating", /rating|workbook|pricing|premium|calculator/i],
+  ["guidelines", /guideline|guidance|appetite|criteria/i],
+  ["questions", /question|proposal.?form|fact.?find/i],
+  ["templates", /template|schedule|quote/i],
+  ["wording", /wording|policy|endorsement/i],
+  ["brief", /brief/i],
+];
+
+/** Best guess from the file's name and what's in it. The TPM can change it. */
+export function sortFile(name: string, text: string, documentIds: string[]): Sorted {
+  const kind = name.split(".").pop()?.toLowerCase() ?? "";
+  if (["mp3", "m4a", "wav", "ogg", "opus", "aac", "amr", "webm", "mp4", "mov"].includes(kind))
+    return /voice|memo|note|ptt|audio|whatsapp/i.test(name) || ["ogg", "opus", "amr"].includes(kind) ? "voice" : "interview";
+  if (kind === "eml" || kind === "msg") return "email";
+  if (kind === "vtt" || kind === "srt") return "transcript";
+  if (kind === "txt" || kind === "md" || !kind) {
+    if (/^(from|subject|to|date|sent):/im.test(text.slice(0, 600))) return "email";
+    if (parseTranscript(text).lines.filter((l) => l.at !== null).length > 1) return "transcript";
+    return "notes";
+  }
+  const doc = DOCUMENT_WORDS.find(([id, words]) => documentIds.includes(id) && words.test(name));
+  return doc ? `doc:${doc[0]}` : "";
+}
+
+/** Whoever an email or file says it's from, if the TPM already deals with them. */
+export function whoSent(text: string, contacts: Party[]): Party | undefined {
+  const said = text.toLowerCase();
+  return contacts.find((c) => said.includes(partyName(c).toLowerCase())) ?? contacts.find((c) => c.carrier && said.includes(c.carrier.toLowerCase()));
+}
