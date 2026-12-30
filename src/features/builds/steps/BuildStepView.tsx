@@ -48,7 +48,7 @@ export function BuildStepView({ build, state }: StepProps) {
         </p>
         {canPreview ? (
           <Button variant="secondary" leadingIcon={<Play aria-hidden />} onClick={() => setPreview(true)}>
-            Try the broker journey
+            Preview as a broker
           </Button>
         ) : null}
       </div>

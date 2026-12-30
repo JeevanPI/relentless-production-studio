@@ -3,6 +3,7 @@ import { makeBuild, makeVariant } from "@/data/buildTemplate";
 import { builtCode, builtParts } from "@/domain/built";
 import { P, TPM_NAME } from "@/data/people";
 import { draftMessage } from "@/domain/messages";
+import { exampleAnswer, formPages, outcomeOf } from "@/domain/journey";
 import * as store from "@/store/studio";
 import { buildSignOffBlock, buildReadiness, currentBuildStep, documentsCovered, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
 import { allBuilds, allChanges, buildActions, checksFor, inbox, liveProducts, followUps, followUpsByPerson, waitingOn } from "@/domain/studio";
@@ -60,9 +61,8 @@ describe("new products", () => {
     const b = makeBuild({ name: "Fleet", line: "Haulage Motor Fleet", carrier: "Zurich", trading: "manual", brief: "Fleet", variants: [makeVariant("Standard", "manual")] });
     expect(b.concepts.find((c) => c.id === "sof")!.verdict).toBe("not_needed");
     expect(b.parts.find((p) => p.id === "rules")!.rows.filter((r) => r[2] === "Refer")).toHaveLength(1);
-    // One question has to be answered whatever the case, and every answer to it refers.
-    const questions = b.journey.pages.flatMap((p) => p.questions);
-    expect(questions.some((q) => q.options.every((o) => o.outcome === "refer"))).toBe(true);
+    const answers = Object.fromEntries(formPages(b).flatMap((p) => p.fields).map((f) => [f.id, exampleAnswer(b, f)]));
+    expect(outcomeOf(b, answers)).toMatchObject({ result: "refer", rules: [{ id: "REF-ALL" }] });
   });
 
   it("shows everything in a finished product, and the counts match what's listed", () => {

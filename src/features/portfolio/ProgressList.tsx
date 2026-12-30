@@ -11,7 +11,7 @@ import { useStudio } from "@/store/studio";
 import { JourneyPreview } from "@/features/builds/JourneyPreview";
 import { PLAIN } from "@/features/portfolio/progressReport";
 
-/** Progress in plain words, with a prototype to click. No documents, prices or rules. */
+/** Progress in plain words, with a preview to click. No documents, prices or rules. */
 export function ProgressList() {
   const studio = useStudio();
   const [preview, setPreview] = useState<Build | null>(null);
@@ -34,9 +34,9 @@ export function ProgressList() {
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
                   <span className="text-callout text-label-secondary">{s.liveAt ? "Live since" : "Expected live"} {longDate(expectedLive(b, s))}</span>
                   {step === "start" ? (
-                    <span className="text-callout text-label-secondary">Prototype comes later</span>
+                    <span className="text-callout text-label-secondary">Preview comes later</span>
                   ) : (
-                    <Button size="sm" variant="secondary" onClick={() => setPreview(b)}>Try the prototype</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setPreview(b)}>Preview as a broker</Button>
                   )}
                 </div>
               </Card>

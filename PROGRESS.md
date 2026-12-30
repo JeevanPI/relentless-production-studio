@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 57 unit tests, type check, lint and build all pass.
+- **Checks:** 62 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -45,6 +45,8 @@ Update it with every piece of work: add to the log, and move anything settled ou
 - Libraries in the knowledge base can be read but not edited (PS-0.4).
 - Products that were live before Product Studio show a sample of their questions and rules, and say so. Products built in
   the app show everything.
+- Sending a part back makes a new version, but the simulated agents don't rewrite its questions. The preview reads the draft,
+  so it will follow when they do.
 - Added documents can be opened until the page is refreshed. After that an example is shown, and says so.
 - Work is saved in one browser only. **Start again with fresh data** clears it, including products you created.
 
@@ -57,6 +59,11 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**Preview as a broker** (was "Try the broker journey")
+- Asks every question in the draft, page by page, and applies the draft's own rules and prices. Before, it was five fixed questions.
+- Names the rules behind a decline or referral. Example answers can fill a page.
+- The territory question now offers US or Canada. The rule that declines them had no answer to act on.
 
 **One approval per person**
 - Step 5 has three approvals, however many files were added. Each lists the documents it covers, and each document opens.

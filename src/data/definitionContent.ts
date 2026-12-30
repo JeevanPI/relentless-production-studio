@@ -94,7 +94,7 @@ const about = (exposure: string): Row[] => [
   ["How long has the business been trading?", "Years", lib("Q-TRD-01")],
   ["How many people work there?", "Number", lib("Q-BUS-05")],
   ["How many offices or sites are there?", "Number", lib("Q-BUS-06")],
-  ["Where are your customers based?", "UK, EU, worldwide", lib("Q-TER-01")],
+  ["Where are your customers based?", "UK, EU, US or Canada, elsewhere", lib("Q-TER-01")],
 ];
 const history: Row[] = [
   ["Any claims in the last 5 years?", "None, 1, 2 or more", lib("Q-CLM-01")],
@@ -174,7 +174,7 @@ export function ruleRows(trading: TradingRoute): string[][] {
     ["REF-N01", "An insurer has refused or cancelled cover", NEW],
     ["REF-N02", "Something is known that could lead to a claim", NEW],
     ["REF-N03", "Any single claim above £25,000", NEW],
-    ["REF-N04", "Worldwide customers, not only UK and EU", NEW],
+    ["REF-N04", "Customers outside the UK, EU, US and Canada", NEW],
     ["REF-N05", "More than 250 people work there", NEW],
     ["REF-N06", "More than 5 offices or sites", NEW],
     ["REF-N07", "Trade needs a specialist to look at it", NEW],

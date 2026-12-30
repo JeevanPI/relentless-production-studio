@@ -8,7 +8,6 @@ import type {
   FieldMapping,
   InsuranceClass,
   Issue,
-  JourneyPage,
   Party,
   TestCheck,
   TradingRoute,
@@ -553,74 +552,6 @@ function tests({ trading }: NewProduct): TestCheck[] {
   ];
 }
 
-function journeyPages({ line, trading }: NewProduct): JourneyPage[] {
-  const auto = trading === "automatic";
-  const review = trading === "manual" ? { outcome: "refer" as const, reason: "An underwriter reviews every case." } : {};
-  const refer = (reason: string) =>
-    auto ? { outcome: "decline" as const, reason } : { outcome: "refer" as const, reason };
-  const bands: Record<InsuranceClass, string[]> = {
-    Cyber: ["Up to £500k", "£500k to £2m", "£2m to £10m"],
-    "Management Liability": ["Up to £500k", "£500k to £2m", "£2m to £10m"],
-    "Professional Indemnity": ["Up to £250k", "£250k to £1m", "£1m to £10m"],
-    "Haulage Motor Fleet": ["Up to 5 vehicles", "6 to 20 vehicles", "21 to 100 vehicles"],
-    Property: ["Up to £500k", "£500k to £2m", "£2m to £10m"],
-    Other: ["Up to £500k", "£500k to £2m", "£2m to £10m"],
-  };
-  return [
-    {
-      title: "About the business",
-      questions: [
-        {
-          id: "exposure",
-          text: EXPOSURE[line],
-          options: bands[line].map((label, i) => ({ label, factor: [1, 1.9, 3.6][i] })),
-        },
-        {
-          id: "territory",
-          text: "Where are the customers based?",
-          options: [
-            { label: "UK only", factor: 1 },
-            { label: "UK and EU", factor: 1.1 },
-            {
-              label: "US or Canada",
-              outcome: "decline",
-              reason: "We can't quote for customers in the US or Canada.",
-            },
-          ],
-        },
-        {
-          id: "vulnerable",
-          text: "Could this customer be considered vulnerable?",
-          options: [{ label: "No", factor: 1 }, { label: "Yes", ...refer("The customer may need extra care.") }],
-        },
-      ],
-    },
-    {
-      title: "Claims and cover",
-      questions: [
-        {
-          id: "claims",
-          text: "Claims in the last 5 years",
-          options: [
-            { label: "None", factor: 1 },
-            { label: "1", factor: 1.1 },
-            { label: "2 or more", ...refer("Two or more claims in 5 years.") },
-          ],
-        },
-        {
-          id: "limit",
-          text: "What limit do you need?",
-          options: [
-            { label: "£1m", factor: 1, ...review },
-            { label: "£2m", factor: 1.3, ...review },
-            { label: "£5m", factor: 1.85, ...review },
-          ],
-        },
-      ],
-    },
-  ];
-}
-
 export function makeBuild(input: NewProduct, over: { id?: string; startedAt?: string } = {}): Build {
   const id = over.id ?? `${slug(input.name)}-${Math.random().toString(36).slice(2, 6)}`;
   return {
@@ -647,7 +578,6 @@ export function makeBuild(input: NewProduct, over: { id?: string; startedAt?: st
         what: "The product against the authority, and every document",
       },
     ],
-    journey: { basePremium: 250, pages: journeyPages(input) },
     mapping: input.trading === "aggregator" ? mapping(input.line) : [],
     time: [],
   };

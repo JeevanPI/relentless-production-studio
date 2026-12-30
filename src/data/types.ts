@@ -148,18 +148,6 @@ export interface SignOff {
   what: string;
 }
 
-export interface JourneyOption {
-  label: string;
-  factor?: number;
-  outcome?: "decline" | "refer";
-  reason?: string;
-}
-
-export interface JourneyPage {
-  title: string;
-  questions: { id: string; text: string; options: JourneyOption[] }[];
-}
-
 export interface FieldMapping {
   id: string;
   ours: string;
@@ -190,7 +178,6 @@ export interface Build {
   parts: DefinitionPart[];
   tests: TestCheck[];
   signOffs: SignOff[];
-  journey: { basePremium: number; pages: JourneyPage[] };
   mapping: FieldMapping[];
   time: StepTime[];
 }

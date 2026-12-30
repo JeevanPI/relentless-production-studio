@@ -32,7 +32,7 @@ something are met by the TPM asking them outside Product Studio and recording th
 | PS-3.5 | Document templates | Draft and build | Yes |
 | PS-3.6 | Hidden fields for reporting | Draft and build | Yes |
 | PS-3.7 | Approve or send back for a new version | Draft and build | Yes |
-| PS-3.8 | Clickable prototype | Draft and build; Report to share | Yes |
+| PS-3.8 | Clickable prototype | Draft and build, Preview as a broker; Progress reports | Yes |
 | PS-3.9 | Map onto an aggregator's definition | Draft and build, Aggregator mapping | Yes |
 | PS-4.1 | Prices tested to the penny | Test | Yes |
 | PS-4.2 | Rules tested, overlaps checked | Test | Yes |
