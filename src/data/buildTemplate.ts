@@ -116,7 +116,7 @@ export function documentsFor(carrier: string, trading: TradingRoute): Artefact[]
       P.underwriter,
       {
         completeness: 80,
-        note: "Drafted 9 decline and 14 referral criteria",
+        note: "Read who to quote, decline and refer",
         missing: ["No threshold for previous claims"],
       },
       [
@@ -377,7 +377,8 @@ export function parts(input: NewProduct, id: string): DefinitionPart[] {
   const auto = input.trading === "automatic";
   const manual = input.trading === "manual";
   const questions = questionRows(input.line, input.trading, exposure);
-  const rules = ruleRows(input.trading);
+  const rules = ruleRows(input.line, input.trading);
+  const referrals = rules.filter((r) => r[2] === "Refer").length;
   const list: DefinitionPart[] = [
     {
       id: "questions",
@@ -401,7 +402,7 @@ export function parts(input: NewProduct, id: string): DefinitionPart[] {
         ? "9 decline rules. No referrals, because it trades automatically."
         : manual
           ? "9 decline rules. Every other case goes to an underwriter."
-          : "9 decline rules and 14 referral rules, 4 tied into the referral library.",
+          : `9 decline rules and ${referrals} referral rules, 4 tied into the referral library.`,
       columns: RULE_COLUMNS,
       rows: rules,
       code: asCode("rules", RULE_COLUMNS, rules),
@@ -513,7 +514,9 @@ export function mapping(line: InsuranceClass): FieldMapping[] {
   ];
 }
 
-function tests({ trading }: NewProduct): TestCheck[] {
+function tests({ line, trading }: NewProduct): TestCheck[] {
+  const rules = ruleRows(line, trading);
+  const referrals = rules.filter((r) => r[2] === "Refer").length;
   return [
     {
       id: "pricing",
@@ -535,8 +538,8 @@ function tests({ trading }: NewProduct): TestCheck[] {
     ...(trading === "automatic"
       ? []
       : [
-          { id: "referrals", group: "Rules" as const, name: trading === "manual" ? "Every case that isn't declined goes to an underwriter" : "Every referral rule sends its case to an underwriter", cases: 14 },
-          { id: "overlap", group: "Rules" as const, name: "No case is caught by two rules, and none is missed", cases: 23 },
+          { id: "referrals", group: "Rules" as const, name: trading === "manual" ? "Every case that isn't declined goes to an underwriter" : "Every referral rule sends its case to an underwriter", cases: trading === "manual" ? 14 : referrals },
+          { id: "overlap", group: "Rules" as const, name: "Rules that overlap agree on the result, and no case is missed", cases: trading === "manual" ? 23 : rules.length },
         ]),
     {
       id: "journeys",

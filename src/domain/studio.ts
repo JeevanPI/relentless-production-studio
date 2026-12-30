@@ -98,7 +98,7 @@ export function liveProducts(s: StudioState): LiveProduct[] {
         version: state.version,
         questions: auto ? 10 : 35,
         declineRules: 9,
-        referralRules: auto ? 0 : b.trading === "manual" ? 1 : 14,
+        referralRules: auto ? 0 : b.parts.find((p) => p.id === "rules")!.rows.filter((r) => r[2] === "Refer").length,
         ratingVersion: "Workbook v1",
         documents: b.parts.find((p) => p.id === "documents")?.rows.map((r) => r[0]) ?? [],
         hiddenFields: b.parts.find((p) => p.id === "mi")?.rows.map((r) => r[0]) ?? [],

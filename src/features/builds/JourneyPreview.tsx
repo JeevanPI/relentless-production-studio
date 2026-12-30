@@ -90,7 +90,6 @@ function Field({ field, value, onChange }: { field: FormField; value: string; on
         id={`preview-${field.id}`}
         label={field.text}
         type={field.kind}
-        min={field.kind === "number" ? 0 : undefined}
         helperText={field.hint}
         value={value}
         onChange={(e) => onChange(e.target.value)}

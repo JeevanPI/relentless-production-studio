@@ -1,4 +1,4 @@
-import { MINIMUM } from "@/data/definitionContent";
+import { CLASS_RULES, MINIMUM } from "@/data/definitionContent";
 import type { Build, InsuranceClass } from "@/data/types";
 import { inputDate } from "@/lib/dates";
 
@@ -46,6 +46,7 @@ function fieldFor(text: string, answer: string, from: string): FormField {
   const base = { id: idOf(text, from), text, options: [] as string[] };
   const choice = (options: string[]): FormField => ({ ...base, kind: "choice", options });
   if (base.id === "Q-CLM-02") return { ...base, kind: "number", hint: "The largest one, in pounds. Enter 0 if there were none" };
+  if (/profit or loss/.test(text)) return { ...base, kind: "number", hint: "In pounds. Put a minus in front of a loss" };
   if (base.id === "optional") return choice(["None", "1", "2"]);
   if (answer === "Yes or no" || answer.startsWith("Yes with")) return choice(["Yes", "No"]);
   if (answer === "True or false") return choice(["True", "False"]);
@@ -127,7 +128,11 @@ function price(build: Build, a: Answers): number {
   return Math.max(minimum, factors.reduce((sum, f) => sum * f, BASE) + 45 * Number(a.optional === "None" ? 0 : (a.optional ?? 0)));
 }
 
-const hits = (build: Build, a: Answers) => rowsOf(build, "rules").filter(([id]) => CHECKS[id]?.(a, build));
+const hits = (build: Build, a: Answers) =>
+  rowsOf(build, "rules").filter(([id]) => {
+    const own = CLASS_RULES[build.line].find((r) => r.id === id);
+    return own ? own.applies(a[own.question] ?? "", a) : CHECKS[id]?.(a, build);
+  });
 
 export function outcomeOf(build: Build, a: Answers): Outcome {
   const all = hits(build, a);

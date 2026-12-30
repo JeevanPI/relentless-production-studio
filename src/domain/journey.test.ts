@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { BUILDS } from "@/data/builds";
 import { makeBuild } from "@/data/buildTemplate";
 import type { InsuranceClass, TradingRoute } from "@/data/types";
+import { CLASS_RULES } from "@/data/definitionContent";
 import { exampleAnswer, formPages, outcomeOf } from "@/domain/journey";
 import { daysAgo, inputDate } from "@/lib/dates";
 
@@ -41,6 +43,28 @@ describe("the preview as a broker", () => {
     // A rule taken out of the draft stops applying.
     const without = { ...b, parts: b.parts.map((p) => (p.id === "rules" ? { ...p, rows: p.rows.filter((r) => r[0] !== "REF-07") } : p)) };
     expect(outcomeOf(without, { ...filled(b), "Q-CLM-01": "2 or more" }).result).toBe("quote");
+  });
+
+  it("sends an empty building on Small landlords to an underwriter, as its brief asks", () => {
+    const b = BUILDS.find((x) => x.id === "property-landlords")!;
+    const answers = { ...filled(b), "Is any property empty for more than 30 days?": "Yes" };
+    expect(outcomeOf(b, answers)).toMatchObject({ result: "refer", rules: [{ id: "REF-PRP-01" }] });
+  });
+
+  it("can set off every rule for a class on its own, from a question that's really on the form", () => {
+    const tries = ["Yes", "No", "Less often", "Directly", "Never", "Abroad", "Red", "-1", "1800", "99", "200000"];
+    for (const line of LINES) {
+      const b = make(line);
+      const fields = formPages(b).flatMap((p) => p.fields);
+      for (const rule of CLASS_RULES[line]) {
+        const field = fields.find((f) => f.id === rule.question);
+        expect(field, rule.question).toBeDefined();
+        const fires = tries
+          .filter((v) => field!.kind === "number" || field!.options.includes(v))
+          .some((v) => outcomeOf(b, { ...filled(b), [rule.question]: v }).rules.map((r) => r.id).join() === rule.id);
+        expect(fires, rule.id).toBe(true);
+      }
+    }
   });
 
   it("declines an automatic product when a statement isn't true", () => {

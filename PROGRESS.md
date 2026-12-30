@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 62 unit tests, type check, lint and build all pass.
+- **Checks:** 64 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -38,6 +38,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
 6. Is one approval per person, covering their documents, acceptable to the insurers and to Compliance?
 7. Should the approval pack hold a target market statement and a fair value assessment? UK product rules (FCA PROD 4) expect
    the maker of a product to have these, unless the product is exempt. Compliance needs to say what applies, and who is the lead manufacturer.
+8. Are the referral rules for each class right, and their thresholds? They are examples, for the lead underwriter to confirm.
 
 ## Known limits of the demo
 
@@ -59,6 +60,12 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**Referral rules for each class**
+- Each class now has 4 to 7 referral rules of its own, such as empty buildings for Property. They show in Draft and build and
+  decide the result in the preview.
+- Automatic products don't ask these questions, and manual ones already send every case to an underwriter, so neither changes.
+- Rule counts are worked out from the rules, not typed in.
 
 **Preview as a broker** (was "Try the broker journey")
 - Asks every question in the draft, page by page, and applies the draft's own rules and prices. Before, it was five fixed questions.

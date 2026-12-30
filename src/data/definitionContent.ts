@@ -83,6 +83,65 @@ const CLASS_QUESTIONS: Record<InsuranceClass, [string, string][]> = {
   ],
 };
 
+export interface ClassRule {
+  id: string;
+  when: string;
+  /** The question it reads, word for word as above. */
+  question: string;
+  applies: (answer: string, all: Record<string, string>) => boolean;
+}
+const is = (value: string) => (answer: string) => answer === value;
+const above = (limit: number) => (answer: string) => Number(answer) > limit;
+const below = (limit: number) => (answer: string) => answer.trim() !== "" && Number(answer) < limit;
+
+/** What sends a case to an underwriter for this class only. The thresholds are examples, for the lead underwriter to confirm. */
+export const CLASS_RULES: Record<InsuranceClass, ClassRule[]> = {
+  Property: [
+    { id: "REF-PRP-01", when: "A property is empty for more than 30 days", question: "Is any property empty for more than 30 days?", applies: is("Yes") },
+    { id: "REF-PRP-02", when: "A property has flooded before", question: "Has any property flooded before?", applies: is("Yes") },
+    { id: "REF-PRP-03", when: "More than 20% of a roof is flat", question: "Is there any flat roof over 20%?", applies: is("Yes") },
+    { id: "REF-PRP-04", when: "Built before 1900", question: "What year was each one built?", applies: below(1900) },
+    { id: "REF-PRP-05", when: "Gas or electrical certificates are out of date", question: "Are gas and electrical certificates up to date?", applies: is("No") },
+    { id: "REF-PRP-06", when: "Smoke alarms are missing from a floor", question: "Are there smoke alarms on every floor?", applies: is("No") },
+    { id: "REF-PRP-07", when: "Building work is planned", question: "Is any building work planned?", applies: is("Yes") },
+  ],
+  Cyber: [
+    { id: "REF-CYB-01", when: "Multi-factor authentication isn't on for all remote access", question: "Is multi-factor authentication on for all remote access?", applies: is("No") },
+    { id: "REF-CYB-02", when: "Data is backed up less often than weekly", question: "How often is important data backed up?", applies: is("Less often") },
+    { id: "REF-CYB-03", when: "No backup is kept offline", question: "Is at least one backup kept offline?", applies: is("No") },
+    { id: "REF-CYB-04", when: "Security updates take longer than 30 days", question: "Are security updates installed within 30 days?", applies: is("No") },
+    { id: "REF-CYB-05", when: "More than 100,000 customer records are held", question: "How many customer records are held?", applies: above(100_000) },
+    { id: "REF-CYB-06", when: "Card payments are taken directly", question: "Are card payments taken?", applies: is("Directly") },
+    { id: "REF-CYB-07", when: "Bank detail changes aren't checked by phone", question: "Are bank detail changes checked by phone?", applies: is("No") },
+  ],
+  "Management Liability": [
+    { id: "REF-MLP-01", when: "The business made a loss last year", question: "What was last year's profit or loss?", applies: below(0) },
+    { id: "REF-MLP-02", when: "A director has been disqualified", question: "Has any director been disqualified?", applies: is("Yes") },
+    { id: "REF-MLP-03", when: "A sale, merger or share issue is planned", question: "Is a sale, merger or share issue planned?", applies: is("Yes") },
+    { id: "REF-MLP-04", when: "Redundancies in the last 12 months", question: "Have there been redundancies in the last 12 months?", applies: is("Yes") },
+    { id: "REF-MLP-05", when: "One person can approve payments over £5,000", question: "Do two people approve every payment over £5,000?", applies: is("No") },
+  ],
+  "Professional Indemnity": [
+    { id: "REF-PI-01", when: "One client is more than 40% of income", question: "What share of income comes from one client?", applies: above(40) },
+    { id: "REF-PI-02", when: "Work is done without a written contract", question: "Is a written contract used every time?", applies: is("No") },
+    { id: "REF-PI-03", when: "Contracts never limit liability", question: "Do contracts limit your liability?", applies: is("Never") },
+    { id: "REF-PI-04", when: "Subcontractors are used without their own cover", question: "Do subcontractors have their own cover?", applies: (own, all) => own === "No" && all["Do you use subcontractors?"] === "Yes" },
+  ],
+  "Haulage Motor Fleet": [
+    { id: "REF-HMF-01", when: "More than 2 drivers are under 25", question: "How many drivers are under 25?", applies: above(2) },
+    { id: "REF-HMF-02", when: "Dangerous goods are carried", question: "Are dangerous goods carried?", applies: is("Yes") },
+    { id: "REF-HMF-03", when: "Vehicles travel abroad", question: "How far do vehicles usually travel?", applies: is("Abroad") },
+    { id: "REF-HMF-04", when: "The operator compliance risk score is red", question: "What is the operator compliance risk score?", applies: is("Red") },
+    { id: "REF-HMF-05", when: "Driving licences aren't checked every 6 months", question: "Are driving licences checked every 6 months?", applies: is("No") },
+  ],
+  Other: [
+    { id: "REF-GEN-01", when: "More than half the work is away from the premises", question: "What share of work is away from your premises?", applies: above(50) },
+    { id: "REF-GEN-02", when: "Products are made or imported", question: "Do you make or import products?", applies: is("Yes") },
+    { id: "REF-GEN-03", when: "Work is done at height", question: "Is any work done at height?", applies: is("Yes") },
+    { id: "REF-GEN-04", when: "No written risk assessments are kept", question: "Are written risk assessments kept?", applies: is("No") },
+  ],
+};
+
 const lib = (id: string) => `Library ${id}`;
 
 const about = (exposure: string): Row[] => [
@@ -152,7 +211,7 @@ export function questionRows(line: InsuranceClass, trading: TradingRoute, exposu
   ];
 }
 
-export function ruleRows(trading: TradingRoute): string[][] {
+export function ruleRows(line: InsuranceClass, trading: TradingRoute): string[][] {
   const decline = [
     ["DEC-01", "Customers in the US or Canada"],
     ["DEC-02", "Limit above the authority"],
@@ -182,7 +241,7 @@ export function ruleRows(trading: TradingRoute): string[][] {
     ["REF-N09", "Limit above £2m", NEW],
     ["REF-N10", "Price is more than 25% below what they pay today", NEW],
   ].map(([id, when, from]) => [id, when, "Refer", from]);
-  return [...decline, ...refer];
+  return [...decline, ...refer, ...CLASS_RULES[line].map((r) => [r.id, r.when, "Refer", NEW])];
 }
 
 export const MINIMUM = "Minimum premium";

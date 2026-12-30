@@ -72,7 +72,7 @@ describe("new products", () => {
       expect(rows("questions")).toHaveLength(trading === "automatic" ? 19 : 35);
       expect(rows("questions").filter((r) => r[3].startsWith("Library"))).toHaveLength(trading === "automatic" ? 13 : 21);
       expect(rows("rules").filter((r) => r[2] === "Decline")).toHaveLength(9);
-      expect(rows("rules").filter((r) => r[2] === "Refer")).toHaveLength({ automatic: 0, manual: 1, referrals: 14, aggregator: 14 }[trading]);
+      expect(rows("rules").filter((r) => r[2] === "Refer")).toHaveLength({ automatic: 0, manual: 1, referrals: 21, aggregator: 21 }[trading]);
       expect(rows("rating")).toHaveLength(10); // nine factors and the minimum premium
     }
     for (const p of liveProducts(store.getStudio())) {
