@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 80 unit tests, type check, lint and build all pass.
+- **Checks:** 82 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -61,6 +61,23 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**A clearer overview for live products**
+- Says first whether anything is wrong or in progress. Then what's in the product, how a case moves through it, how it's selling, and
+  who approved it or its latest versions. Each figure opens the part it counts.
+- The blue frame that could appear around a whole tab is gone, on every page with tabs.
+
+**Nothing moves on without approval**
+- Parts can't be approved while something is missing, a gap is open or a concept isn't confirmed. Tests can't run until every part is
+  approved. Before, both were allowed early on a new product. Changes to live products already worked this way on screen.
+- "Look ahead" at the bottom of a step is now "Continue", locked until the step is finished, and says what is left. The steps at the
+  top still open, to look only. Collect still leads on freely, because collecting and checking overlap.
+- Follows the user stories: the TPM approves every step (overview, PS-3.7), and sign-off gates can't be switched off (PS-9.3).
+
+**The interview stands out in Collect**
+- It has its own highlighted section above the documents, with the questions that are ready and how many gaps it can settle. Before,
+  it was one more row in the document list.
+- It is marked as recommended, not required, until the client answers question 2. It isn't counted as a document any more.
 
 **Adding a class of insurance**
 - Create product has "Add another class" in place of "Other". The name shows on the product and in filters, and is offered next time.

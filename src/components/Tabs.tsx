@@ -41,7 +41,7 @@ export function Tabs<V extends string = string>({
         ))}
       </RTabs.List>
       {tabs.map((tab) => (
-        <RTabs.Content key={tab.value} value={tab.value} className="pt-4 focus-visible:outline-none">
+        <RTabs.Content key={tab.value} value={tab.value} tabIndex={-1} className="pt-4 focus-visible:shadow-none">
           {tab.content}
         </RTabs.Content>
       ))}

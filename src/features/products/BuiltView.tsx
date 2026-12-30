@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Download, FileText } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/Button";
 import { AgentTag, Facts, Section, SimpleTable } from "@/components/Parts";
 import { slug } from "@/data/buildTemplate";
@@ -20,7 +21,10 @@ import { productHtml } from "@/features/products/documents";
 export function BuiltView({ product: p }: { product: LiveProduct }) {
   const studio = useStudio();
   const built = builtParts(studio, p);
-  const [selected, setSelected] = useState(built[0].id);
+  // The overview's figures open the part they count.
+  const [params] = useSearchParams();
+  const asked = params.get("part");
+  const [selected, setSelected] = useState(asked === "proof" || built.some((x) => x.id === asked) ? asked! : built[0].id);
   const part = built.find((x) => x.id === selected);
   const build = allBuilds(studio).find((b) => b.id === p.fromBuild);
   const state = build && studio.builds[build.id];

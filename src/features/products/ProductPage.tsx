@@ -2,15 +2,16 @@ import { GitPullRequestArrow } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/Button";
 import { EmptyState } from "@/components/EmptyState";
-import { Facts, Page, Section, SimpleTable } from "@/components/Parts";
+import { Page, Section, SimpleTable } from "@/components/Parts";
 import { StatusPill } from "@/components/StatusPill";
 import { Tabs } from "@/components/Tabs";
-import { ROUTES, SUGGESTIONS } from "@/data/products";
+import { SUGGESTIONS } from "@/data/products";
 import { allChanges, changePath, changePill, liveProducts, openChangesFor } from "@/domain/studio";
 import { addDays, longDate } from "@/lib/dates";
 import { useStudio } from "@/store/studio";
 import { NotFoundPage } from "@/features/NotFoundPage";
 import { BuiltView } from "@/features/products/BuiltView";
+import { ProductOverview } from "@/features/products/ProductOverview";
 import { failingOn } from "@/features/products/health";
 import { SuggestionList } from "@/features/watch/SuggestionList";
 
@@ -23,8 +24,8 @@ export function ProductPage() {
   const failures = failingOn(studio, p.id);
   const open = openChangesFor(studio, p.id);
   const released = allChanges(studio).filter((c) => c.impact[p.id] && studio.changes[c.id].releasedAt);
-  const bindRate = p.usage.quotes ? Math.round((p.usage.bound / p.usage.quotes) * 100) : null;
   const suggestions = SUGGESTIONS.filter((s) => s.productId === p.id);
+  const waiting = suggestions.filter((s) => !studio.suggestions[s.id]).length;
 
   const versions = [
     ...released
@@ -33,6 +34,10 @@ export function ProductPage() {
     ...(p.fromBuild ? [] : [{ at: addDays(p.liveSince, 60), text: "Wording clarified after launch" }]),
   ];
   const start = p.version - versions.length;
+  const history = [
+    ...versions.map((v, i) => ({ version: `Version ${p.version - i}`, at: v.at, text: v.text })),
+    { version: start > 1 ? `Up to version ${start}` : "Version 1", at: p.liveSince, text: start > 1 ? "Launch and earlier changes" : "Launch" },
+  ];
 
   return (
     <Page
@@ -61,35 +66,7 @@ export function ProductPage() {
             value: "overview",
             label: "Overview",
             content: (
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-                <Section title="At a glance">
-                  <Facts
-                    className="lg:grid-cols-2"
-                    items={[
-                      ["Trading route", ROUTES[p.trading].label],
-                      ["Wording", p.wording],
-                      ["Rating", p.ratingVersion],
-                      ["Questions", p.questions],
-                      ["Decline rules", p.declineRules],
-                      ["Referral rules", p.referralRules || "None, trades automatically"],
-                    ]}
-                  />
-                </Section>
-                <Section title="Last 30 days">
-                  {p.usage.quotes ? (
-                    <Facts
-                      className="lg:grid-cols-2"
-                      items={[
-                        ["Quotes", p.usage.quotes.toLocaleString("en-GB")],
-                        ["Policies bound", `${p.usage.bound} (${bindRate}%)`],
-                        ["Referred", `${p.usage.referred} (${Math.round((p.usage.referred / p.usage.quotes) * 100)}%)`],
-                      ]}
-                    />
-                  ) : (
-                    <p className="text-body text-label-secondary">Just launched. Figures appear after the first quotes.</p>
-                  )}
-                </Section>
-              </div>
+              <ProductOverview product={p} failing={failures.length} changes={open.length} suggestions={waiting} versions={history} />
             ),
           },
           {
@@ -148,7 +125,7 @@ export function ProductPage() {
           },
           {
             value: "suggestions",
-            label: `Suggestions (${suggestions.filter((s) => !studio.suggestions[s.id]).length})`,
+            label: `Suggestions (${waiting})`,
             content: <SuggestionList items={suggestions} />,
           },
           {
@@ -160,10 +137,7 @@ export function ProductPage() {
                   label="Versions"
                   minWidth={420}
                   head={["Version", "Released", "What changed"]}
-                  rows={[
-                    ...versions.map((v, i) => [`Version ${p.version - i}`, longDate(v.at), v.text]),
-                    [start > 1 ? `Up to version ${start}` : "Version 1", longDate(p.liveSince), start > 1 ? "Launch and earlier changes" : "Launch"],
-                  ]}
+                  rows={history.map((v) => [v.version, longDate(v.at), v.text])}
                 />
               </Section>
             ),
