@@ -19,6 +19,7 @@ import { plural } from "@/lib/format";
 import { useWorking } from "@/lib/useWorking";
 import { addDocument, markNotNeeded, replaceDocument, signDocument, useStudio } from "@/store/studio";
 import type { StepProps } from "@/features/builds/BuildWorkspacePage";
+import { InterviewCard } from "@/features/builds/InterviewCard";
 import { useFollowUp } from "@/features/follow-ups/useFollowUp";
 import { DocumentViewer } from "@/features/documents/DocumentViewer";
 import { keepFile } from "@/features/documents/files";
@@ -38,14 +39,19 @@ export function StartStep({ build, state }: StepProps) {
   const [open, setOpen] = useState<Artefact | null>(null);
   const live = Boolean(state.liveAt);
   const total = completeness(build, state);
-  const inUse = documentsInUse(build, state);
+  // The interview isn't a document someone sends, so it has a place of its own above them.
+  const inUse = documentsInUse(build, state).filter((a) => a.id !== "interview");
+  const interview = build.artefacts.find((a) => a.id === "interview");
   const sources = studio.sources.filter((i) => i.buildId === build.id);
   const interviews = sources.filter((i) => i.type === "interview");
+
+  const linked = interviews.find((i) => i.status !== "filed") ?? interviews[0];
+  const interviewState = interview && state.artefacts.interview;
+  const interviewToDo = !live && interviewState?.status === "missing" && !interviewState.notNeeded;
 
   const row = (a: Artefact) => {
     const d = state.artefacts[a.id];
     const isInterview = a.id === "interview";
-    const linked = interviews.find((i) => i.status !== "filed") ?? interviews[0];
     if (d.notNeeded)
       return (
         <li key={a.id} className="flex flex-wrap items-center gap-3 border-b border-separator px-4 py-3 last:border-0 md:px-5">
@@ -93,7 +99,7 @@ export function StartStep({ build, state }: StepProps) {
               {[
                 missing ? null : `${d.completeness}% complete`,
                 missing
-                  ? isInterview ? null : `Usually from ${partyLabel(a.from)}`
+                  ? `Usually from ${partyLabel(a.from)}`
                   : d.status === "signed_off"
                     ? `${mine ? "Approved by you" : `${partyName(a.signsOff)} approved it`}${d.evidence ? `: ${d.evidence}` : d.signedAt ? ` on ${shortDate(d.signedAt)}` : ""}`
                     : !needsApproval(a) ? "You check what was found, so it doesn't need approving" : `${mine ? "You approve" : `${partyLabel(a.signsOff)} approves`} it with the finished product`,
@@ -112,15 +118,10 @@ export function StartStep({ build, state }: StepProps) {
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               {isInterview ? (
-                <Button size="sm" variant={missing ? "secondary" : "ghost"} asChild>
+                <Button size="sm" variant="ghost" asChild>
                   <Link to={linked ? `/sources/${linked.id}` : `/sources?new=1&build=${build.id}`}>
-                    {linked?.status === "review" ? "Check what was found" : linked ? "Open interview" : "Plan interview"}
+                    {linked?.status === "review" ? "Check what was found" : linked ? "Open interview" : "Plan another"}
                   </Link>
-                </Button>
-              ) : null}
-              {isInterview && missing ? (
-                <Button size="sm" variant="ghost" onClick={() => { markNotNeeded(build.id, a.id, true); showToast("Carrying on without an interview"); }}>
-                  Carry on without it
                 </Button>
               ) : null}
               {isInterview ? null : missing ? (
@@ -162,10 +163,11 @@ export function StartStep({ build, state }: StepProps) {
   const at = (status: ArtefactStatus) => inUse.filter((a) => state.artefacts[a.id].status === status);
   const missing = at("missing");
   const drafts = at("draft");
-  const done = build.artefacts.filter((a) => !missing.includes(a) && !drafts.includes(a));
+  const done = build.artefacts.filter((a) => a !== interview && !missing.includes(a) && !drafts.includes(a));
   const heading = "bg-bg-elevated-2 px-4 py-2 text-callout font-semibold text-label md:px-5";
   const add = (
-    <Button asChild>
+    // One main button at a time: once the documents are in, it's the interview's.
+    <Button variant={interviewToDo && !missing.length ? "secondary" : "primary"} asChild>
       <Link to={`/add?build=${build.id}`}><Plus aria-hidden /> Add information</Link>
     </Button>
   );
@@ -180,6 +182,13 @@ export function StartStep({ build, state }: StepProps) {
           {add}
         </div>
       )}
+      {interviewToDo ? (
+        <InterviewCard build={build} state={state} linked={linked} />
+      ) : interview ? (
+        <Section title="Interview" flush>
+          <ul>{row(interview)}</ul>
+        </Section>
+      ) : null}
       <Section
         title="Documents"
         hint={`${inUse.length - missing.length} of ${inUse.length} added. They are approved with the finished product in step 5, so there is nothing to approve here.`}
