@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { Check, CircleCheck, Pencil, Plus, Quote, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, Copy, Pencil, Plus, Quote, Trash2, X } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, IconButton } from "@/components/Button";
-import { Checkbox } from "@/components/Choice";
+import { Card } from "@/components/Card";
 import { Modal } from "@/components/Modal";
 import { Chip, GatedButton, Page, Section } from "@/components/Parts";
 import { Select } from "@/components/Select";
@@ -14,6 +14,7 @@ import { P, TPM_NAME, partyLabel, partyName } from "@/data/people";
 import { SOURCE_TYPES } from "@/data/sourceTypes";
 import type { Build, FindingTarget, Source, SourceFinding, SourceFindingKind, Party } from "@/data/types";
 import { acceptedFindings, clock, fileBlock, openFindingsIn, suggestTarget } from "@/domain/sources";
+import { buildSteps } from "@/domain/guide";
 import { openIssues, unsettledConcepts } from "@/domain/rules";
 import { allBuilds, buildPath, changePath } from "@/domain/studio";
 import { cn } from "@/lib/cn";
@@ -56,7 +57,7 @@ export function SourcePage() {
 
   return (
     <Page
-      back={{ to: "/sources", label: "Sources" }}
+      back={build ? { to: buildPath(build.id, "start"), label: `Back to ${build.name}` } : { to: "/sources", label: "Sources" }}
       title={source.title}
       intro={
         <span className="flex flex-wrap gap-x-4 gap-y-1">
@@ -79,19 +80,11 @@ export function SourcePage() {
         )
       }
     >
-      <Stepper
-        label="Progress"
-        viewing={{ planned: "capture", review: "check", filed: "use" }[source.status]}
-        steps={[
-          { key: "capture", label: "Bring it in", status: source.status === "planned" ? "you" : "done", note: source.status === "planned" ? "Record, upload or write" : "Done" },
-          { key: "check", label: "Check what was found", status: source.status === "review" ? "you" : source.status === "filed" ? "done" : "later", note: source.status === "review" ? "Keep or discard each item" : source.status === "filed" ? "Done" : "Next" },
-          { key: "use", label: "Use it on a product", status: source.status === "filed" ? "done" : "later", note: source.status === "filed" ? "Done" : "Nothing to retype" },
-        ]}
-      />
+      {build && !studio.builds[build.id].liveAt ? <ProductSteps source={source} build={build} /> : null}
       {source.status === "planned" ? (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <Guide source={source} linked={Boolean(build)} />
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <CapturePanel source={source} />
+          <Guide source={source} linked={Boolean(build)} />
         </div>
       ) : (
         <Review source={source} build={build} />
@@ -123,20 +116,53 @@ export function SourcePage() {
   );
 }
 
+/** The product's own steps, so gathering something never looks like a separate job. */
+function ProductSteps({ source, build }: { source: Source; build: Build }) {
+  const steps = buildSteps(useStudio(), build);
+  const what = source.type === "interview" ? "interview" : SOURCE_TYPES[source.type].label.toLowerCase();
+  const next = {
+    planned: `Add the ${what} below. The Analyst agent reads it, you check what it found, and then you carry on with the product.`,
+    review: "Keep or discard each item below. Then use what you kept, and you carry on with the product.",
+    filed: "Finished here. What you kept is on the product.",
+  }[source.status];
+  return (
+    <Card padded={false}>
+      <div className="px-2 pt-2 md:px-3 md:pt-3">
+        <Stepper label={`Steps for ${build.name}`} steps={steps} viewing="start" />
+      </div>
+      <div className="flex flex-col gap-1 px-4 pb-4 pt-3 md:px-5">
+        <p className="text-headline text-label">Part of step 1, {steps[0].label}, for {build.name}</p>
+        <p className="text-body text-label-secondary">{next}</p>
+      </div>
+    </Card>
+  );
+}
+
+/** Something to have open on the call. Which ones were covered is worked out afterwards, not ticked off here. */
 function Guide({ source, linked }: { source: Source; linked: boolean }) {
+  const showToast = useToast();
   const [text, setText] = useState("");
   const set = (guide: Source["guide"]) => editSource(source.id, { guide });
+  const copy = () =>
+    void navigator.clipboard.writeText(source.guide.map((g) => `- ${g.text}`).join("\n")).then(
+      () => showToast("Copied"),
+      () => showToast("Couldn't copy. Select the text instead."),
+    );
   return (
-    <Section title="Questions to ask" hint={linked ? "Suggested from what's still open on the product" : "Tick them off as you go"}>
-      <ul className="flex flex-col gap-3">
+    <Section
+      title="Questions to ask on the call"
+      hint={`Optional.${linked ? " Suggested from what's still open on the product." : ""} The Analyst agent checks afterwards which ones were covered.`}
+      action={
+        source.guide.length ? (
+          <Button size="sm" variant="secondary" leadingIcon={<Copy aria-hidden />} onClick={copy}>Copy all</Button>
+        ) : null
+      }
+    >
+      <ul className="flex flex-col gap-2">
         {source.guide.map((g) => (
-          <li key={g.id} className="flex items-start gap-1">
-            <Checkbox
-              className="min-w-0 flex-1"
-              label={<span className={cn(g.covered && "text-label-secondary line-through")}>{g.text}</span>}
-              checked={Boolean(g.covered)}
-              onCheckedChange={(covered) => set(source.guide.map((x) => (x.id === g.id ? { ...x, covered } : x)))}
-            />
+          <li key={g.id} className="flex items-start gap-2 text-body text-label">
+            <span aria-hidden className="mt-2.5 size-1.5 shrink-0 rounded-full bg-separator" />
+            <span className="min-w-0 flex-1">{g.text}</span>
             <IconButton size="sm" label={`Remove: ${g.text}`} icon={<X aria-hidden />} onClick={() => set(source.guide.filter((x) => x.id !== g.id))} />
           </li>
         ))}
@@ -195,7 +221,9 @@ function Review({ source, build }: { source: Source; build?: Build }) {
         <p className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-tint-green px-4 py-3 text-body text-green-text">
           <CircleCheck className="size-5 shrink-0" aria-hidden />
           <span className="flex-1">{plural(kept, "item")} used on {build.name}. Nothing to retype.</span>
-          <Link className="font-semibold hover:underline" to={buildPath(build.id)}>Open the product</Link>
+          <Button asChild>
+            <Link to={buildPath(build.id)}>Carry on with the product <ArrowRight aria-hidden /></Link>
+          </Button>
         </p>
       ) : null}
 
@@ -285,10 +313,12 @@ function Review({ source, build }: { source: Source; build?: Build }) {
               <GatedButton
                 reason={fileBlock(source)}
                 onClick={() => {
-                  if (applySource(source.id)) showToast("Added to the product");
+                  if (!build || !applySource(source.id)) return;
+                  showToast(`${plural(kept, "item")} added to ${build.name}`);
+                  navigate(buildPath(build.id));
                 }}
               >
-                {kept ? `Use ${plural(kept, "item")}` : "Use kept items"}{build ? "" : " on a product"}
+                {kept ? `Use ${plural(kept, "item")}` : "Use kept items"}{build ? " and carry on with the product" : " on a product"}
               </GatedButton>
             </div>
           )}

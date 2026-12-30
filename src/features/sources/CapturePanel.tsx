@@ -61,7 +61,7 @@ export function CapturePanel({ source }: { source: Source }) {
   };
 
   return (
-    <Section title="Bring the conversation in">
+    <Section title="Add the conversation" hint="Choose one way. The Analyst agent reads it and lists what it found for you to check.">
       <div className="flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="How to bring it in">
           {METHODS.map((m) => (

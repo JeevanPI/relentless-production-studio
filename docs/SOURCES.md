@@ -11,6 +11,7 @@ agents read it, and the TPM checks what was found before it is used.
    requirements, decisions, questions and actions.
 3. **Check.** Each item links to the exact words it came from. The TPM keeps, edits or discards it.
 4. **Use.** One button files everything kept: gaps are settled, concepts confirmed, and questions become follow-ups.
+   The TPM then goes straight back to the product.
 
 A source that isn't linked yet can also start a new product or a change. Interviews can be planned first, with questions
 suggested from what is still open on the product.
