@@ -31,6 +31,7 @@ describe("using a source", () => {
   });
 
   it("settles gaps, concepts and parts, and creates questions and actions, without retyping", () => {
+    store.markNotNeeded("pi-tech", "interview", true); // skipped first, then held after all
     expect(store.captureSource("int-pi", { method: "upload", file: "call.m4a", notes: "Wants a referral report each month", told: "At the start" })).toBeNull();
     const i = get("int-pi");
     expect(i.sample).toBe(true);
@@ -45,6 +46,7 @@ describe("using a source", () => {
     expect(pi.issues.us.status).toBe("settled");
     expect(pi.concepts.sof).toBe("needed");
     expect(pi.artefacts.interview.status).toBe("draft");
+    expect(pi.artefacts.interview.notNeeded).toBe(false);
     expect(pi.questions.length).toBeGreaterThan(0);
     expect(followUps(store.getStudio()).some((w) => w.type === "action")).toBe(true);
     expect(store.applySource("int-pi")).toBe(false); // only once

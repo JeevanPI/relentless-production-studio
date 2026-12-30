@@ -6,6 +6,7 @@ import {
   CHANGE_STEPS,
   buildStepsDone,
   changeStepsDone,
+  documentApprovalsDue,
   documentsInUse,
   draftedParts,
   lastRun,
@@ -76,11 +77,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const stepOf = (to: string) => to.split("/")[3];
 
 const BUILD_ABOUT: Record<BuildStep, string> = {
-  start: "Collect everything the product is built from: documents, emails, interviews and voice notes. The agents read each one as you add it.",
+  start: "Add everything you've been given. The agents read it and find what's missing or doesn't match. You only collect here: decisions and approvals come in later steps.",
   check: "The agents compare everything you add. Resolve anything that's missing or doesn't match.",
   build: "The agents draft the product from what you gathered. Read each part, then approve it or send it back.",
   test: "The agents check every price, rule, form and document. It can't be approved until everything passes.",
-  approve: "You approve first. Then get the lead underwriter's and the insurer's approval by email or phone, and record it here.",
+  approve: "First the source documents, then the product: you, the lead underwriter and the insurer. Get their approval by email or phone, and record it here.",
   live: "Choose the date and release it. The agents keep watching it afterwards.",
 };
 
@@ -132,11 +133,12 @@ function buildTasks(build: Build, state: BuildState, step: BuildStep): StepTask[
   const left = (n: number) => (n ? `${n} left` : undefined);
   switch (step) {
     case "start": {
-      const missing = missingDocuments(build, state).length;
-      const unsigned = unsignedDocuments(build, state).length;
+      const missing = missingDocuments(build, state);
+      const interview = missing.some((d) => d.id === "interview");
+      const documents = missing.length - (interview ? 1 : 0);
       return [
-        { label: "Add every document and the interview", done: !missing, note: missing ? `${missing} missing` : undefined },
-        { label: "Record that each one is approved", done: !unsigned, note: unsigned ? `${unsigned} of ${documentsInUse(build, state).length} to go` : undefined },
+        { label: "Add the documents", done: !documents, note: left(documents) },
+        { label: "Add the interview, or carry on without it", done: !interview },
       ];
     }
     case "check": {
@@ -160,10 +162,11 @@ function buildTasks(build: Build, state: BuildState, step: BuildStep): StepTask[
     case "test":
       return testTasks(state);
     case "approve": {
+      const unsigned = unsignedDocuments(build, state).length;
       const tasks = signTasks(build.signOffs, state);
       const insurer = build.signOffs.findIndex((s) => s.party.role === "insurer");
       if (insurer >= 0) tasks.splice(insurer, 0, { label: "Email the approval pack", done: Boolean(state.packSentAt) });
-      return tasks;
+      return [{ label: "Get the source documents approved", done: !unsigned, note: unsigned ? `${unsigned} of ${documentsInUse(build, state).length} left` : undefined }, ...tasks];
     }
     case "live":
       return [
@@ -268,12 +271,16 @@ function describe(
 
 const waitingFor = (s: StudioState, id: string) => waitingOn(s).filter((w) => w.workId === id);
 
+/** Document approvals only count as the thing being waited for once the Approve step is reached. */
+function buildWaiting(s: StudioState, build: Build): FollowUp[] {
+  const due = documentApprovalsDue(build, s.builds[build.id]);
+  return waitingFor(s, build.id).filter((w) => w.type !== "review" || due);
+}
+
 export function buildSteps(s: StudioState, build: Build): GuideStep[] {
   const state = s.builds[build.id];
   const done = buildStepsDone(build, state);
-  // The gate also waits for every document; to the person settling things, settled is settled.
-  if (buildTasks(build, state, "check").every((t) => t.done)) done.add("check");
-  return statuses(BUILD_STEPS, done, buildActions(build, state), waitingFor(s, build.id), (step) => buildPath(build.id, step));
+  return statuses(BUILD_STEPS, done, buildActions(build, state), buildWaiting(s, build), (step) => buildPath(build.id, step));
 }
 
 export function changeSteps(s: StudioState, change: Change): GuideStep[] {
@@ -283,16 +290,28 @@ export function changeSteps(s: StudioState, change: Change): GuideStep[] {
 
 export function buildGuide(s: StudioState, build: Build, viewing: BuildStep): Guide {
   const state = s.builds[build.id];
-  return describe(
+  const guide = describe(
     buildSteps(s, build),
     viewing,
     buildActions(build, state),
-    waitingFor(s, build.id),
+    buildWaiting(s, build),
     BUILD_ABOUT[viewing],
     BUILD_AGENTS[viewing],
     buildTasks(build, state, viewing),
     state.liveAt ? "Live, and being watched" : undefined,
   );
+  // Looking ahead while still collecting: say what the agents have found so far.
+  if (viewing === "check" && guide.status === "later" && visibleIssues(build, state).length) {
+    const open = openIssues(build, state).length;
+    return {
+      ...guide,
+      headline: open ? `${plural(open, "gap or clash", "gaps and clashes")} found so far` : "Nothing more to resolve for now",
+      detail: open
+        ? "You can start on these now, or finish collecting first. The agents check again as you add more."
+        : "The agents check again when the last items are added, then this step is done.",
+    };
+  }
+  return guide;
 }
 
 export function changeGuide(s: StudioState, change: Change, viewing: ChangeStep): Guide {

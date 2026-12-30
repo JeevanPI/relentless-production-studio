@@ -122,6 +122,17 @@ export function partApprovalBlock(build: Build, state: BuildState, partId: strin
   return null;
 }
 
+/** Source documents are approved in the Approve step, once the product built from them has passed its tests. */
+export function documentApprovalsDue(build: Build, state: BuildState): boolean {
+  return (
+    !missingDocuments(build, state).length &&
+    !openIssues(build, state).length &&
+    !unsettledConcepts(build, state).length &&
+    !draftedParts(build, state).length &&
+    testStatus(state) === "passed"
+  );
+}
+
 export function buildStepsDone(build: Build, state: BuildState): Set<BuildStep> {
   const done = new Set<BuildStep>();
   const started = missingDocuments(build, state).length === 0;

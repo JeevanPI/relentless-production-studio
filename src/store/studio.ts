@@ -254,7 +254,8 @@ export function replaceDocument(buildId: string, docId: string, file: string) {
 export function markNotNeeded(buildId: string, docId: string, notNeeded: boolean) {
   return updateBuild(buildId, (s, b) => {
     const doc = b.artefacts.find((a) => a.id === docId);
-    if (!doc || doc.need === "always") return null;
+    // An interview is recommended, but the TPM can decide to carry on without one.
+    if (!doc || (doc.need === "always" && doc.id !== "interview")) return null;
     return [
       { ...s, artefacts: { ...s.artefacts, [docId]: { ...s.artefacts[docId], notNeeded } } },
       [me("decision", `${doc.name} ${notNeeded ? "isn't needed" : "is needed after all"}`)],
@@ -934,6 +935,7 @@ export function applySource(sourceId: string): boolean {
               ...next.artefacts,
               interview: {
                 ...doc,
+                notNeeded: false,
                 status: "draft",
                 version: doc.version + 1,
                 completeness: Math.max(doc.completeness, completeness),

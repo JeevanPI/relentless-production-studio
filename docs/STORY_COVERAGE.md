@@ -18,7 +18,7 @@ something are met by the TPM asking them outside Product Studio and recording th
 | PS-1.2 | Upload the source documents | Add information; workspace, Collect | Yes |
 | PS-1.3 | Interview recorded, transcribed, answers pulled out | Sources, Plan an interview; Add information | Partly: speech-to-text isn't connected |
 | PS-1.4 | Completeness scores | Collect | Yes |
-| PS-1.5 | Sign-off per document | Collect, Record approval | Yes |
+| PS-1.5 | Sign-off per document | Approve, Source documents (or early, in Collect) | Yes |
 | PS-1.6 | Replace a document and see what changed | Collect, Replace | Yes |
 | PS-2.1 | Gaps and clashes with a suggested fix | Read and check | Yes |
 | PS-2.2 | Accept, ask, or decide | Read and check | Yes |

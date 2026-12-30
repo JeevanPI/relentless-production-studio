@@ -131,7 +131,7 @@ export function documentsFor(carrier: string, trading: TradingRoute): Artefact[]
     doc(
       "interview",
       "Interview with the lead underwriter",
-      "Captures what isn't written down. Recorded and transcribed for you.",
+      "Captures what isn't in any document, so the agents can't find it for you.",
       "always",
       P.underwriter,
       P.underwriter,

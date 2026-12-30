@@ -22,7 +22,7 @@ import { SourceRow } from "@/features/sources/SourceRow";
 
 const STATUS: Record<ArtefactStatus, { label: string; tone: StatusTone }> = {
   missing: { label: "Missing", tone: "neutral" },
-  draft: { label: "Needs approval", tone: "warning" },
+  draft: { label: "Not approved yet", tone: "warning" },
   signed_off: { label: "Approved", tone: "success" },
 };
 
@@ -34,7 +34,6 @@ export function StartStep({ build, state }: StepProps) {
   const live = Boolean(state.liveAt);
   const total = completeness(build, state);
   const inUse = documentsInUse(build, state);
-  const approved = inUse.filter((a) => state.artefacts[a.id].status === "signed_off").length;
   const sources = studio.sources.filter((i) => i.buildId === build.id);
   const interviews = sources.filter((i) => i.type === "interview");
 
@@ -78,7 +77,7 @@ export function StartStep({ build, state }: StepProps) {
             {d.missing.length && !missing ? (
               <ul className="flex flex-col text-callout text-orange-text">
                 {d.missing.map((m) => (
-                  <li key={m}>To fix: {m.charAt(0).toLowerCase() + m.slice(1)}</li>
+                  <li key={m}>The agent found: {m.charAt(0).toLowerCase() + m.slice(1)}</li>
                 ))}
               </ul>
             ) : null}
@@ -89,7 +88,7 @@ export function StartStep({ build, state }: StepProps) {
                   ? isInterview ? null : `Usually from ${partyLabel(a.from)}`
                   : d.status === "signed_off"
                     ? `${mine ? "Approved by you" : `${partyName(a.signsOff)} approved it`}${d.evidence ? `: ${d.evidence}` : d.signedAt ? ` on ${shortDate(d.signedAt)}` : ""}`
-                    : `Needs approval from ${mine ? "you" : partyLabel(a.signsOff)}`,
+                    : `To be approved by ${mine ? "you" : partyLabel(a.signsOff)} in step 5`,
                 d.file,
               ]
                 .filter(Boolean)
@@ -106,7 +105,13 @@ export function StartStep({ build, state }: StepProps) {
                     {linked?.status === "review" ? "Check what was found" : linked ? "Open interview" : "Plan interview"}
                   </Link>
                 </Button>
-              ) : missing ? (
+              ) : null}
+              {isInterview && missing ? (
+                <Button size="sm" variant="ghost" onClick={() => { markNotNeeded(build.id, a.id, true); showToast("Carrying on without an interview"); }}>
+                  Carry on without it
+                </Button>
+              ) : null}
+              {isInterview ? null : missing ? (
                 <FilePick label={`Add ${a.name}`} onPick={(f) => run(a.id, () => { addDocument(build.id, a.id, f.name); showToast(`${a.name} read and scored`); })}>
                   Add file
                 </FilePick>
@@ -118,7 +123,7 @@ export function StartStep({ build, state }: StepProps) {
               {d.status === "draft" ? (
                 <Button
                   size="sm"
-                  variant="tinted"
+                  variant="ghost"
                   onClick={() => {
                     if (!mine) { if (followUp) record(followUp); return; }
                     signDocument(build.id, a.id);
@@ -178,7 +183,7 @@ export function StartStep({ build, state }: StepProps) {
       )}
       <Section
         title="Documents"
-        hint={`${approved} of ${inUse.length} approved. You can start drafting before they all are.`}
+        hint={`${inUse.length - missing.length} of ${inUse.length} added. Approvals can wait until step 5, or record one now if you already have it.`}
         action={<ProgressBar className="w-44" label="Information complete" value={total} valueText={`${total}% complete`} tone={total >= 90 ? "green" : "accent"} />}
         flush
       >
@@ -190,12 +195,12 @@ export function StartStep({ build, state }: StepProps) {
         ) : null}
         {drafts.length ? (
           <section className="border-t border-separator first:border-0">
-            <h3 className={heading}>Added, needs approval ({drafts.length})</h3>
+            <h3 className={heading}>Added and read by the agents ({drafts.length})</h3>
             <ul>{drafts.map(row)}</ul>
           </section>
         ) : null}
         {done.length ? (
-          <Finished label={`${done.length} finished`}>
+          <Finished label={`${done.length} approved or not needed`}>
             <ul>{done.map(row)}</ul>
           </Finished>
         ) : null}

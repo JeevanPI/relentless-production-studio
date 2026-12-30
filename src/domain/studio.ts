@@ -21,6 +21,7 @@ import {
   changeSignOffBlock,
   currentBuildStep,
   currentChangeStep,
+  documentApprovalsDue,
   documentsInUse,
   draftedParts,
   lastRun,
@@ -32,6 +33,7 @@ import {
   releaseChecks,
   testStatus,
   unsettledConcepts,
+  unsignedDocuments,
   visibleIssues,
   type BuildStep,
   type ChangeStep,
@@ -137,7 +139,7 @@ export function buildPill(build: Build, state: BuildState): Pill {
   if (state.liveAt) return { label: "Live", tone: "success" };
   const step = shownBuildStep(build, state);
   if (step === "test" && testStatus(state) === "failed") return { label: "Tests failing", tone: "danger" };
-  if (step === "approve") return approvalPill(state);
+  if (step === "approve") return unsignedDocuments(build, state).length ? { label: "Getting approvals", tone: "waiting" } : approvalPill(state);
   if (step === "live") return { label: "Ready to release", tone: "approved" };
   return { label: BUILD_STEPS.find((x) => x.key === step)!.label, tone: step === "start" ? "neutral" : "review" };
 }
@@ -217,7 +219,7 @@ export function followUps(s: StudioState): FollowUp[] {
         list.push({
           ...base, id: `${build.id}-r-${doc.id}`, type: "review", party: doc.signsOff, refId: doc.id, text: `Approval of the ${name}`,
           ask: doc.id === "interview" ? "Please confirm that my notes from our conversation are right." : `Please confirm you approve version ${d.version} of the ${name}${d.file ? ` (${d.file})` : ""}.`,
-          askedAt: d.askedAt, to: buildPath(build.id, "start"),
+          askedAt: d.askedAt, to: buildPath(build.id, "approve"),
         });
     }
     for (const q of state.questions) {
@@ -298,7 +300,10 @@ export interface InboxItem {
 
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** What the TPM can do on a build right now, in the order it helps most. */
+/**
+ * What the TPM can do on a build right now. It only ever moves forwards: collect, then resolve, then
+ * approve the drafts. Later steps wait until everything has been added or asked for.
+ */
 export function buildActions(build: Build, state: BuildState): InboxItem[] {
   if (state.liveAt) return [];
   const items: InboxItem[] = [];
@@ -312,23 +317,24 @@ export function buildActions(build: Build, state: BuildState): InboxItem[] {
   }
   const missing = missingDocuments(build, state).filter((d) => !state.artefacts[d.id].askedAt);
   if (missing.length === 1 && missing[0].id === "interview")
-    add("missing", "start", { kind: "document", agent: "analyst", priority: 3, title: "Interview the lead underwriter", why: "Everything else has been added or asked for.", action: "Prepare" });
+    add("missing", "start", { kind: "document", agent: "analyst", priority: 3, title: "Interview the lead underwriter", why: "The last thing to collect. You can also carry on without it.", action: "Prepare" });
   else if (missing.length)
     add("missing", "start", { kind: "document", agent: "planner", priority: 3, title: `Collect ${n(missing.length, "document")}`, why: missing.map((d) => d.name).slice(0, 2).join(", ") + (missing.length > 2 ? ` and ${missing.length - 2} more` : ""), action: "Collect" });
+  const collecting = missing.length > 0;
   const issues = openIssues(build, state).filter((i) => state.issues[i.id]?.status !== "asked");
-  if (issues.length)
+  if (issues.length && !collecting)
     add("issues", "check", { kind: "decision", agent: "analyst", priority: 2, title: `Resolve ${n(issues.length, "gap or clash", "gaps and clashes")}`, why: issues[0].title, action: "Resolve" });
   const concepts = unsettledConcepts(build, state);
   // Once the agents have read something, there is enough to answer these.
-  if (concepts.length && (visibleIssues(build, state).length || !missingDocuments(build, state).length))
+  if (concepts.length && !collecting && (visibleIssues(build, state).length || !missingDocuments(build, state).length))
     add("concepts", "check", { kind: "decision", agent: "analyst", priority: 3, title: `Confirm ${n(concepts.length, "insurance concept")}`, why: concepts.map((c) => c.name).join(", "), action: "Confirm" });
   const drafts = draftedParts(build, state);
-  if (drafts.length && !missingDocuments(build, state).length && !openIssues(build, state).length)
+  if (drafts.length && !missingDocuments(build, state).length && !openIssues(build, state).length && !concepts.length)
     add("parts", "build", { kind: "approval", agent: "builder", priority: 2, title: `Approve ${n(drafts.length, "drafted part")} of the product`, why: drafts.map((p) => p.title).slice(0, 3).join(", "), action: "Review drafts" });
   // Approvals already asked for are follow-ups, not something to do now.
   const toApprove = documentsInUse(build, state).filter((d) => state.artefacts[d.id].status === "draft" && !state.artefacts[d.id].askedAt);
-  if (toApprove.length && !missingDocuments(build, state).length)
-    add("docs", "start", { kind: "document", agent: "planner", priority: 3, title: `Get ${n(toApprove.length, "document")} approved`, why: "Drafting can carry on, but the product can't be approved without them.", action: "Open documents" });
+  if (toApprove.length && documentApprovalsDue(build, state))
+    add("docs", "approve", { kind: "document", agent: "planner", priority: 1, title: `Get ${n(toApprove.length, "source document")} approved`, why: "The product is built from these, so they are approved before it is.", action: "Get approvals" });
   if (!drafts.length && (status === "not_run" || status === "stale"))
     add("run", "test", { kind: "test", agent: "test", priority: 2, title: status === "stale" ? "Re-test the new version" : "Run the tests", why: `Version ${state.version} hasn't been tested.`, action: "Run tests" });
   if (!buildReadiness(build, state)) {

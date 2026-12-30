@@ -8,6 +8,12 @@ beforeEach(() => store.resetStudio());
 const s = () => store.getStudio();
 const build = (id: string) => allBuilds(s()).find((b) => b.id === id)!;
 
+/** Adds whatever is missing, so the product can leave Collect. */
+const collectAll = (id: string) => {
+  store.markNotNeeded(id, "interview", true);
+  store.addDocument(id, "rating", "workbook.xlsx");
+};
+
 describe("the guide at the top of every workspace", () => {
   it("never offers a button to the step that's already open", () => {
     for (const b of allBuilds(s()))
@@ -26,7 +32,7 @@ describe("the guide at the top of every workspace", () => {
 
   it("opens a product where its next action is, not at the first unfinished step", () => {
     const b = build("pi-tech");
-    expect(landingStep(buildSteps(s(), b), buildActions(b, s().builds[b.id]))).toBe("check");
+    expect(landingStep(buildSteps(s(), b), buildActions(b, s().builds[b.id]))).toBe("start");
   });
 
   it("lists a product at the step its next action is on", () => {
@@ -34,7 +40,31 @@ describe("the guide at the top of every workspace", () => {
       const next = buildActions(b, s().builds[b.id])[0];
       if (next) expect(next.to).toBe(`/builds/${b.id}/${shownBuildStep(b, s().builds[b.id])}`);
     }
-    expect(shownBuildStep(build("pi-tech"), s().builds["pi-tech"])).toBe("check");
+    expect(shownBuildStep(build("pi-tech"), s().builds["pi-tech"])).toBe("start");
+  });
+
+  it("only moves forwards: no step is done, or needs the TPM, before the ones ahead of it are finished", () => {
+    const id = "pi-tech";
+    const b = build(id);
+    const at = () => BUILD_STEPS.findIndex((x) => x.key === shownBuildStep(b, s().builds[id]));
+    const seen = [at()];
+    const status = (key: string) => buildSteps(s(), b).find((x) => x.key === key)!.status;
+    const act = (fn: () => void) => { fn(); seen.push(at()); };
+    // Resolving things early doesn't tick step 2 while step 1 is open.
+    for (const i of b.issues) act(() => store.settleIssue(id, i.id, "accepted", "Yes"));
+    for (const c of b.concepts) act(() => store.setConcept(id, c.id, "needed"));
+    expect(status("check")).toBe("later");
+    act(() => store.markNotNeeded(id, "interview", true));
+    act(() => store.addDocument(id, "rating", "workbook.xlsx"));
+    expect(status("start")).toBe("done");
+    expect(status("check")).toBe("done");
+    for (const p of b.parts) act(() => store.approvePart(id, p.id));
+    act(() => store.runBuildTests(id));
+    for (const t of b.tests) if (t.failsFirst) act(() => store.fixBuildTest(id, t.id));
+    act(() => store.runBuildTests(id));
+    expect(at()).toBe(BUILD_STEPS.findIndex((x) => x.key === "approve"));
+    expect(buildActions(b, s().builds[id])[0].title).toMatch(/source documents? approved/);
+    expect(seen).toEqual([...seen].sort((x, y) => x - y));
   });
 
   it("says whose reply it needs", () => {
@@ -45,6 +75,7 @@ describe("the guide at the top of every workspace", () => {
 
   it("keeps asking on a step until everything on it is settled", () => {
     const b = build("pi-tech");
+    collectAll(b.id);
     for (const i of b.issues) store.settleIssue(b.id, i.id, "accepted", "Yes");
     const g = buildGuide(s(), b, "check");
     expect(g.tasks.map((t) => t.done)).toEqual([true, false]);
