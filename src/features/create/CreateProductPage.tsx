@@ -21,7 +21,7 @@ import { addDays, longDate } from "@/lib/dates";
 import { useWorking } from "@/lib/useWorking";
 import { DRAFT, claimDraftFiles, keepFile } from "@/features/documents/files";
 import { createProduct, saveDraft, useStudio } from "@/store/studio";
-import { buildPath } from "@/domain/studio";
+import { addedClasses, buildPath, classOf, matchClass } from "@/domain/studio";
 
 const STEPS: { label: string; ask: string; hint: string; optional?: boolean }[] = [
   { label: "Basics", ask: "What are you making?", hint: "The name, the kind of insurance, the insurer and the trading route." },
@@ -30,6 +30,9 @@ const STEPS: { label: string; ask: string; hint: string; optional?: boolean }[] 
   { label: "Documents", ask: "Which documents do you have?", hint: "Add what you have and skip the rest. Emails, recordings and notes can go in as soon as it's created.", optional: true },
   { label: "Review", ask: "Ready to create it?", hint: "Check the details. Everything can still be changed afterwards." },
 ];
+
+/** Marks a class the TPM added before, so it can't be mistaken for one in the list. */
+const OWN = "own:";
 
 const empty = (): CreateDraft => ({
   step: 0,
@@ -72,6 +75,9 @@ export function CreateProductPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromId]);
 
+  const added = addedClasses(studio);
+  const naming = draft.line === "Other" && draft.newClass !== false;
+
   const change = (patch: Partial<CreateDraft>) => {
     const next = { ...draft, ...patch };
     setDraft(next);
@@ -81,13 +87,14 @@ export function CreateProductPage() {
   const errors = {
     name: draft.name.trim() ? undefined : "Give the product a name",
     line: draft.line ? undefined : "Choose a class of insurance",
+    customClass: draft.line !== "Other" || (draft.customClass?.trim() && draft.customClass.trim().toLowerCase() !== "other") ? undefined : "Give the class a name",
     carrier: draft.carrier.trim() ? undefined : "Enter the insurer",
     variants: draft.variants.every((v) => v.name.trim()) ? undefined : "Give every variant a name",
     brief: draft.brief.trim() ? undefined : "Write at least a sentence, so the agents can plan",
   };
   const blocked =
     draft.step === 0
-      ? errors.name || errors.line || errors.carrier
+      ? errors.name || errors.line || errors.customClass || errors.carrier
       : draft.step === 1
         ? errors.variants
         : draft.step === 2
@@ -100,12 +107,14 @@ export function CreateProductPage() {
       return;
     }
     setTried(false);
-    change({ step });
+    // Typing "cyber" means the Cyber that's already in the list.
+    const typed = step > draft.step && draft.line === "Other" ? matchClass(draft.customClass ?? "", added) : undefined;
+    change({ step, ...typed, ...(typed && { newClass: typed.line === "Other" && !added.includes(typed.customClass!) }) });
     window.scrollTo(0, 0);
   };
 
   const docs = documentsFor(draft.carrier, draft.trading);
-  const added = Object.keys(draft.files).length;
+  const filesAdded = Object.keys(draft.files).length;
   const briefScore = briefDocument(draft.brief).completeness;
   const source = studio.sources.find((i) => i.id === draft.sourceId);
 
@@ -115,6 +124,7 @@ export function CreateProductPage() {
         {
           name: draft.name,
           line: draft.line as InsuranceClass,
+          customClass: draft.customClass,
           carrier: draft.carrier,
           trading: draft.trading,
           variants: draft.variants,
@@ -167,11 +177,22 @@ export function CreateProductPage() {
               <Select
                 label="Class of insurance"
                 required
-                value={draft.line}
+                value={draft.line === "Other" && !naming ? OWN + draft.customClass : draft.line}
                 placeholder="Choose a class"
                 error={tried ? errors.line : undefined}
-                onChange={(e) => change({ line: e.target.value as InsuranceClass })}
-                options={CLASSES.map((c) => ({ value: c, label: c }))}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  change(
+                    v.startsWith(OWN)
+                      ? { line: "Other", customClass: v.slice(OWN.length), newClass: false }
+                      : { line: v as InsuranceClass, customClass: undefined, newClass: v === "Other" },
+                  );
+                }}
+                options={[
+                  ...CLASSES.filter((c) => c !== "Other").map((c) => ({ value: c as string, label: c as string })),
+                  ...added.map((c) => ({ value: OWN + c, label: c })),
+                  { value: "Other", label: "Add another class…" },
+                ]}
               />
               <TextField
                 label="Insurer"
@@ -187,6 +208,19 @@ export function CreateProductPage() {
                 <option value="AXA" />
                 <option value="Zurich" />
               </datalist>
+              {naming ? (
+                <TextField
+                  containerClassName="sm:col-span-2"
+                  label="Name of the class"
+                  required
+                  maxLength={60}
+                  value={draft.customClass ?? ""}
+                  placeholder="For example: Marine Cargo"
+                  helperText="It starts with general questions and referral rules, and a price based on annual turnover. Your documents and the underwriter then make it specific. It will be in the list next time."
+                  error={tried ? errors.customClass : undefined}
+                  onChange={(e) => change({ customClass: e.target.value })}
+                />
+              ) : null}
             </div>
             <fieldset className="flex flex-col gap-2">
               <legend className="text-subheadline font-medium text-label">Trading route</legend>
@@ -316,11 +350,11 @@ export function CreateProductPage() {
             <Facts
               items={[
                 ["Product", draft.name],
-                ["Class", draft.line],
+                ["Class", classOf(draft)],
                 ["Insurer", draft.carrier],
                 ["Trading route", ROUTES[draft.trading].label],
                 ["Variants", draft.variants.map((v) => v.name).join(", ")],
-                ["Documents", `${added} of ${docs.length} added`],
+                ["Documents", `${filesAdded} of ${docs.length} added`],
               ]}
             />
             <div className="flex flex-col gap-1">

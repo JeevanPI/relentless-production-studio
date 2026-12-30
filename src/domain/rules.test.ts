@@ -6,7 +6,7 @@ import { draftMessage } from "@/domain/messages";
 import { exampleAnswer, formPages, outcomeOf } from "@/domain/journey";
 import * as store from "@/store/studio";
 import { buildSignOffBlock, buildReadiness, currentBuildStep, documentsCovered, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
-import { allBuilds, allChanges, buildActions, checksFor, inbox, liveProducts, followUps, followUpsByPerson, waitingOn } from "@/domain/studio";
+import { addedClasses, allBuilds, allChanges, buildActions, checksFor, classOf, inbox, liveProducts, followUps, followUpsByPerson, matchClass, waitingOn } from "@/domain/studio";
 
 const build = (id: string) => ({ b: allBuilds(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().builds[id] });
 const change = (id: string) => ({ c: allChanges(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().changes[id] });
@@ -272,5 +272,25 @@ describe("inbox", () => {
     const before = store.getStudio().events.length;
     store.setConcept("pi-tech", "sof", "needed");
     expect(store.getStudio().events.length).toBe(before + 1);
+  });
+});
+
+describe("adding a class of insurance", () => {
+  const add = (customClass: string) =>
+    store.createProduct({ name: "Cargo", line: "Other", customClass, carrier: "AXA", trading: "referrals", brief: "Cargo", variants: [makeVariant("Standard", "referrals")] }, {});
+
+  it("keeps its name on the product and offers it again", () => {
+    store.resetStudio();
+    expect(addedClasses(store.getStudio())).toEqual([]);
+    const id = add(" Marine Cargo ");
+    const b = store.getStudio().customBuilds.find((x) => x.id === id)!;
+    expect(classOf(b)).toBe("Marine Cargo");
+    expect(b.parts.find((p) => p.id === "questions")!.rows.length).toBe(35);
+    expect(addedClasses(store.getStudio())).toEqual(["Marine Cargo"]);
+  });
+  it("uses the class that's already there, however it's typed", () => {
+    expect(matchClass(" cyber ", [])).toEqual({ line: "Cyber", customClass: undefined });
+    expect(matchClass("marine  cargo", ["Marine Cargo"])).toEqual({ line: "Other", customClass: "Marine Cargo" });
+    expect(matchClass("Travel", ["Marine Cargo"])).toEqual({ line: "Other", customClass: "Travel" });
   });
 });

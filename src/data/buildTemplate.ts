@@ -257,6 +257,7 @@ export function briefDocument(brief: string): Artefact {
 export interface NewProduct {
   name: string;
   line: InsuranceClass;
+  customClass?: string;
   carrier: string;
   trading: TradingRoute;
   variants: Variant[];
@@ -561,6 +562,7 @@ export function makeBuild(input: NewProduct, over: { id?: string; startedAt?: st
     id,
     name: input.name.trim(),
     line: input.line,
+    customClass: input.line === "Other" ? input.customClass?.trim() || undefined : undefined,
     carrier: input.carrier.trim(),
     trading: input.trading,
     brief: input.brief.trim(),

@@ -1,3 +1,4 @@
+import { CLASSES } from "@/data/buildTemplate";
 import { BUILDS } from "@/data/builds";
 import { CHANGES } from "@/data/changes";
 import { partyName, sameParty } from "@/data/people";
@@ -8,6 +9,7 @@ import type {
   BuildState,
   Change,
   ChangeState,
+  InsuranceClass,
   LiveProduct,
   Party,
   StudioState,
@@ -91,6 +93,7 @@ export function liveProducts(s: StudioState): LiveProduct[] {
         name: b.name,
         short: b.name.split("·").pop()!.trim(),
         line: b.line,
+        customClass: b.customClass,
         trading: b.trading,
         carrier: b.carrier,
         wording: "Insurer's wording",
@@ -109,6 +112,21 @@ export function liveProducts(s: StudioState): LiveProduct[] {
       };
     });
   return [...seeded, ...launched];
+}
+
+/** The class as people know it: the TPM's own name for it, if they added one. */
+export const classOf = (p: { line: InsuranceClass | ""; customClass?: string }) => p.customClass?.trim() || p.line;
+
+/** Classes the TPM has added, on any product so far. */
+export const addedClasses = (s: StudioState) =>
+  [...new Set(allBuilds(s).flatMap((b) => (b.customClass ? [b.customClass] : [])))].sort((a, b) => a.localeCompare(b));
+
+/** A typed class that's already there is that class, however it was typed. */
+export function matchClass(typed: string, added: string[]): { line: InsuranceClass; customClass?: string } {
+  const name = typed.trim().replace(/\s+/g, " ");
+  const same = (c: string) => c.toLowerCase() === name.toLowerCase();
+  const listed = CLASSES.find((c) => c !== "Other" && same(c));
+  return listed ? { line: listed, customClass: undefined } : { line: "Other", customClass: added.find(same) ?? name };
 }
 
 export function openChangesFor(s: StudioState, productId: string): Change[] {

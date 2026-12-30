@@ -11,7 +11,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { TextField } from "@/components/TextField";
 import { ROUTES } from "@/data/products";
 import type { LiveProduct } from "@/data/types";
-import { liveProducts, openChangesFor, productPath } from "@/domain/studio";
+import { classOf, liveProducts, openChangesFor, productPath } from "@/domain/studio";
 import { longDate } from "@/lib/dates";
 import { plural } from "@/lib/format";
 import { useStudio } from "@/store/studio";
@@ -27,7 +27,7 @@ export function ProductsPage() {
   const all = [...liveProducts(studio)].sort((a, b) => failingOn(studio, b.id).length - failingOn(studio, a.id).length);
   const rows = all.filter(
     (p) =>
-      (!line || p.line === line) &&
+      (!line || classOf(p) === line) &&
       (!carrier || p.carrier === carrier) &&
       `${p.name} ${p.carrier} ${ROUTES[p.trading].label}`.toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -54,7 +54,7 @@ export function ProductsPage() {
           <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-label-tertiary" aria-hidden />
           <TextField label="Search products" hideLabel placeholder="Search products" className="pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <Select label="Class" hideLabel value={line} onChange={(e) => setLine(e.target.value)} options={[{ value: "", label: "All classes" }, ...unique(all.map((p) => p.line))]} />
+        <Select label="Class" hideLabel value={line} onChange={(e) => setLine(e.target.value)} options={[{ value: "", label: "All classes" }, ...unique(all.map(classOf))]} />
         <Select label="Insurer" hideLabel value={carrier} onChange={(e) => setCarrier(e.target.value)} options={[{ value: "", label: "All insurers" }, ...unique(all.map((p) => p.carrier))]} />
         <SegmentedControl
           label="View"
@@ -83,7 +83,7 @@ export function ProductsPage() {
               >
                 <span className="flex items-start justify-between gap-3">
                   <span className="flex min-w-0 flex-col">
-                    <span className="text-footnote text-label-secondary">{p.line} · {p.carrier}</span>
+                    <span className="text-footnote text-label-secondary">{classOf(p)} · {p.carrier}</span>
                     <span className="text-title-3 text-label">{p.short}</span>
                   </span>
                   {health(p)}

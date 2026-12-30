@@ -10,7 +10,7 @@ import { StatusPill } from "@/components/StatusPill";
 import type { Build, BuildState } from "@/data/types";
 import { BUILD_STEPS, completeness, type BuildStep } from "@/domain/rules";
 import { buildGuide, buildSteps, landingStep } from "@/domain/guide";
-import { allBuilds, buildActions, buildDay, buildPath, buildPill, expectedLive } from "@/domain/studio";
+import { allBuilds, buildActions, buildDay, buildPath, buildPill, classOf, expectedLive } from "@/domain/studio";
 import { longDate } from "@/lib/dates";
 import { useStudio } from "@/store/studio";
 import { NotFoundPage } from "@/features/NotFoundPage";
@@ -62,6 +62,7 @@ export function BuildWorkspacePage() {
       }
       intro={
         <span className="flex flex-wrap gap-x-4 gap-y-1">
+          <span>{classOf(build)}</span>
           <span>{build.carrier}</span>
           <span>{state.liveAt ? `Live in ${day} days` : `Day ${day} of ${build.targetDays}`}</span>
           <span>{state.liveAt ? "Live since" : "Live by"} {longDate(expectedLive(build, state))}</span>

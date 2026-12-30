@@ -166,6 +166,8 @@ export interface Build {
   id: string;
   name: string;
   line: InsuranceClass;
+  /** The TPM's own name for a class that isn't in the list. Only with "Other", whose starting questions and rules it uses. */
+  customClass?: string;
   carrier: string;
   trading: TradingRoute;
   brief: string;
@@ -189,6 +191,7 @@ export interface LiveProduct {
   name: string;
   short: string;
   line: InsuranceClass;
+  customClass?: string;
   trading: TradingRoute;
   carrier: string;
   wording: string;
@@ -407,6 +410,9 @@ export interface CreateDraft {
   step: number;
   name: string;
   line: InsuranceClass | "";
+  customClass?: string;
+  /** Being typed now, rather than picked from the ones added before. */
+  newClass?: boolean;
   carrier: string;
   trading: TradingRoute;
   variants: Variant[];

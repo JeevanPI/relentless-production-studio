@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 78 unit tests, type check, lint and build all pass.
+- **Checks:** 80 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -39,6 +39,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
 7. Should the approval pack hold a target market statement and a fair value assessment? UK product rules (FCA PROD 4) expect
    the maker of a product to have these, unless the product is exempt. Compliance needs to say what applies, and who is the lead manufacturer.
 8. Are the referral rules for each class right, and their thresholds? They are examples, for the lead underwriter to confirm.
+9. Which other classes of insurance should be in the list, with questions and rules of their own? The TPM can add any class by name.
 
 ## Known limits of the demo
 
@@ -60,6 +61,10 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**Adding a class of insurance**
+- Create product has "Add another class" in place of "Other". The name shows on the product and in filters, and is offered next time.
+- A new class starts with the general questions, referral rules and price bands. Typing one that's already there uses that one.
 
 **Where each source was used**
 - A used source lists where each item went, with a link. Parts and decided gaps on the product link back to the source.
