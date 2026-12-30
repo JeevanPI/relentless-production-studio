@@ -16,14 +16,17 @@ import { draftedParts, partApprovalBlock, partAwaits } from "@/domain/rules";
 import { buildPath } from "@/domain/studio";
 import { shortDate } from "@/lib/dates";
 import { cn } from "@/lib/cn";
+import { usedFrom } from "@/domain/sources";
 import { useWorking } from "@/lib/useWorking";
-import { approvePart, sendBackPart, setMapping } from "@/store/studio";
+import { approvePart, sendBackPart, setMapping, useStudio } from "@/store/studio";
 import type { StepProps } from "@/features/builds/BuildWorkspacePage";
+import { CameFrom } from "@/features/sources/CameFrom";
 import { DocumentTable } from "@/features/products/DocumentTable";
 import { JourneyPreview } from "@/features/builds/JourneyPreview";
 
 export function BuildStepView({ build, state }: StepProps) {
   const showToast = useToast();
+  const { sources } = useStudio();
   const { working, run } = useWorking(1300);
   const firstDraft = draftedParts(build, state)[0]?.id ?? build.parts[0].id;
   const [selected, setSelected] = useState(firstDraft);
@@ -156,6 +159,8 @@ export function BuildStepView({ build, state }: StepProps) {
                 )}
               </div>
             )}
+
+            <CameFrom sources={usedFrom(sources, build.id, { type: "part", id: part.id })} />
 
             {history.length > 1 ? (
               <details className="text-callout">

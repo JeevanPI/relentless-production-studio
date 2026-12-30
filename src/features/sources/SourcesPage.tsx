@@ -73,7 +73,7 @@ export function SourcesPage() {
   return (
     <Page
       title="Sources"
-      intro="Everything you've gathered. The Analyst agent reads each one and pulls out what matters for you to check."
+      intro="Everything you've gathered: emails, interviews, voice notes, notes and documents. The Analyst agent reads each one and pulls out what matters for you to check."
       actions={
         <>
           <Button variant="secondary" leadingIcon={<Mic aria-hidden />} onClick={() => setOpen(true)}>Plan an interview</Button>

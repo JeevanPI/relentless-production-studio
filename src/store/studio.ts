@@ -35,6 +35,7 @@ import {
 import {
   acceptedFindings,
   coverGuide,
+  isRecording,
   draftGuide,
   emailLines,
   extractFindings,
@@ -852,6 +853,7 @@ export function captureSource(id: string, input: Capture): string | null {
   const { type } = source;
   const audio = input.method === "record" || input.method === "upload";
   if (type === "interview" && input.method !== "notes" && !input.told) return "Say how people were told about the recording.";
+  if (audio && input.file && !isRecording(input.file)) return "That isn't a recording. Add it as a document, or paste the words as notes.";
   const { lines, speakers } = audio
     ? sampleTranscript(source.with, type)
     : input.method === "transcript"
@@ -932,7 +934,7 @@ export function applySource(sourceId: string): boolean {
         const [next, cleared] = touch(s);
         return [
           { ...next, issues: { ...next.issues, [issueId]: { status: "settled", how: "answered", decision: f.text, at: now() } } },
-          [me("decision", `${issue?.title ?? "Gap"}: ${f.text} (from the source)`), ...cleared],
+          [me("decision", `${issue?.title ?? "Gap"}: ${f.text} (from "${source.title}")`), ...cleared],
         ];
       });
     } else if (f.target.type === "concept") {
@@ -953,7 +955,7 @@ export function applySource(sourceId: string): boolean {
     for (const id of targets) {
       parts[id] = {
         status: "drafted",
-        history: [...parts[id].history, ...partNotes[id].map((text) => ({ version: next.version, at: now(), note: `From the source: ${text}` }))],
+        history: [...parts[id].history, ...partNotes[id].map((text) => ({ version: next.version, at: now(), note: `From "${source.title}": ${text}` }))],
       };
     }
     const doc = source.type === "interview" ? next.artefacts.interview : undefined;

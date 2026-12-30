@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { P } from "@/data/people";
 import * as store from "@/store/studio";
-import { coverGuide, draftGuide, emailLines, parseEmail, parseTranscript, sortFile } from "@/domain/sources";
-import { followUps, inbox } from "@/domain/studio";
+import { coverGuide, draftGuide, emailLines, parseEmail, parseTranscript, placeOf, sortFile, usedFrom } from "@/domain/sources";
+import { allBuilds, followUps, inbox } from "@/domain/studio";
 
 beforeEach(() => store.resetStudio());
 const get = (id: string) => store.getStudio().sources.find((i) => i.id === id)!;
@@ -56,6 +56,28 @@ describe("using a source", () => {
     store.captureSource("int-pi", { method: "upload", file: "call.m4a", notes: "", told: "At the start" });
     const question = get("int-pi").findings.find((f) => f.kind === "question");
     expect(question?.target).toEqual({ type: "person", party: { role: "insurer", carrier: "Zurich" } });
+  });
+
+  it("only takes audio and video as a recording", () => {
+    const word = { method: "upload" as const, file: "Fleet proposal.docx", notes: "", told: "At the start" };
+    expect(store.captureSource("int-pi", word)).toMatch(/isn't a recording/);
+    expect(get("int-pi").status).toBe("planned");
+    expect(store.addSource({ type: "voice", title: "Fleet", with: P.underwriter, at: new Date().toISOString() }, word).error).toBeTruthy();
+  });
+
+  it("says where each item went, and what each part came from", () => {
+    const before = usedFrom(store.getStudio().sources, "pi-tech", { type: "issue", id: "us" });
+    expect(before).toEqual([]);
+    store.captureSource("int-pi", { method: "notes", notes: "Always decline US customers\nWants a referral report each month" });
+    store.acceptAllFindings("int-pi");
+    store.applySource("int-pi");
+    const { sources } = store.getStudio();
+    const build = allBuilds(store.getStudio()).find((b) => b.id === "pi-tech")!;
+    expect(get("int-pi").findings.map((f) => placeOf(f, build)?.to)).toEqual(["/builds/pi-tech/check", "/builds/pi-tech/build"]);
+    const from = (type: "issue" | "part", id: string, decision?: string) => usedFrom(sources, "pi-tech", { type, id }, decision).map((s) => s.id);
+    expect(from("issue", "us", "Always decline US customers")).toEqual(["int-pi"]);
+    expect(from("issue", "us", "Something decided later")).toEqual([]);
+    expect(from("part", "mi")).toEqual(["int-pi"]);
   });
 
   it("discarded items are never used", () => {

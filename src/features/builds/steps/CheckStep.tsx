@@ -16,6 +16,7 @@ import { P, partyLabel, partyName } from "@/data/people";
 import { ROUTES } from "@/data/products";
 import type { Build, Issue, Variant } from "@/data/types";
 import { missingDocuments, openIssues, unsettledConcepts, verdict, visibleIssues } from "@/domain/rules";
+import { usedFrom } from "@/domain/sources";
 import { ago } from "@/lib/dates";
 import { plural } from "@/lib/format";
 import {
@@ -24,8 +25,10 @@ import {
   saveVariants,
   setConcept,
   settleIssue,
+  useStudio,
 } from "@/store/studio";
 import type { StepProps } from "@/features/builds/BuildWorkspacePage";
+import { CameFrom } from "@/features/sources/CameFrom";
 import { useFollowUp } from "@/features/follow-ups/useFollowUp";
 
 type Dialog = { type: "own" | "ask"; issue: Issue } | { type: "new" } | null;
@@ -34,6 +37,7 @@ const HOW = { accepted: "Suggestion accepted", own: "Your decision", answered: "
 
 export function CheckStep({ build, state }: StepProps) {
   const showToast = useToast();
+  const { sources } = useStudio();
   const { all, ask, record, dialogs } = useFollowUp();
   const followUp = (questionId: string) => all.find((f) => f.type === "question" && f.refId === questionId);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -178,6 +182,7 @@ export function CheckStep({ build, state }: StepProps) {
                           <span className="text-callout text-label-secondary">
                             {HOW[s?.how ?? "accepted"]}: {s?.decision}
                           </span>
+                          {s?.how === "answered" ? <CameFrom sources={usedFrom(sources, build.id, { type: "issue", id: issue.id }, s.decision)} /> : null}
                         </div>
                         {live ? null : (
                           <Button size="sm" variant="plain" onClick={() => reopenIssue(build.id, issue.id)}>

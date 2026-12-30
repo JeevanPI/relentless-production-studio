@@ -11,7 +11,7 @@ import { TextField } from "@/components/TextField";
 import { P, contactsFor, partyLabel, partyName } from "@/data/people";
 import { SOURCE_TYPES } from "@/data/sourceTypes";
 import type { Party, SourceType } from "@/data/types";
-import { parseEmail, sortFile, whoSent, type Sorted } from "@/domain/sources";
+import { isRecording, parseEmail, sortFile, whoSent, type Sorted } from "@/domain/sources";
 import { allBuilds, buildPath } from "@/domain/studio";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
@@ -109,6 +109,8 @@ export function AddInformationPage() {
 
   const problem = (i: Item): string | null => {
     if (i.blob && !i.blob.size) return "This file is empty. Remove it, or add it again";
+    const file = Boolean(i.blob) && !isRecording(i.name) && !READS.includes(i.name.split(".").pop()?.toLowerCase() ?? "");
+    if (!i.what && file) return `${build ? "Choose which document this is" : "Choose the product first, then which document this is"}. If it's something else, remove it and use Write notes to paste the words`;
     if (!i.what) return build ? "Choose what this is" : "Choose the product, or say what this is";
     if (i.name.toLowerCase().endsWith(".msg")) return "This demo can't open Outlook .msg files. Paste the email instead";
     if (!i.what.startsWith("doc:") && !AUDIO.includes(i.what) && !i.text.trim()) return "We couldn't read any words in this. Paste them instead";
@@ -174,6 +176,11 @@ export function AddInformationPage() {
     { value: "voice", label: "Voice note" },
     { value: "notes", label: "Notes" },
   ];
+  // Only a recording can be listened to, and a recording can't be anything else.
+  const optionsFor = (i: Item) =>
+    i.blob && isRecording(i.name)
+      ? sourceOptions.filter((o) => AUDIO.includes(o.value as Sorted))
+      : [...documents.map((d) => ({ value: `doc:${d.id}`, label: d.name })), ...sourceOptions.filter((o) => !AUDIO.includes(o.value as Sorted))];
 
   return (
     <Page
@@ -270,7 +277,7 @@ export function AddInformationPage() {
                       value={i.what}
                       placeholder="Choose what it is"
                       onChange={(e) => edit(i.key, { what: e.target.value as Sorted })}
-                      options={[...documents.map((d) => ({ value: `doc:${d.id}`, label: d.name })), ...sourceOptions]}
+                      options={optionsFor(i)}
                     />
                     {short ? null : (
                       <Select

@@ -13,7 +13,7 @@ import { useToast } from "@/components/toastContext";
 import { P, TPM_NAME, partyLabel, partyName } from "@/data/people";
 import { SOURCE_TYPES } from "@/data/sourceTypes";
 import type { Build, FindingTarget, Source, SourceFinding, SourceFindingKind, Party } from "@/data/types";
-import { acceptedFindings, clock, fileBlock, openFindingsIn, suggestTarget } from "@/domain/sources";
+import { acceptedFindings, clock, fileBlock, openFindingsIn, placeOf, suggestTarget } from "@/domain/sources";
 import { buildSteps } from "@/domain/guide";
 import { openIssues, unsettledConcepts } from "@/domain/rules";
 import { allBuilds, buildPath, changePath } from "@/domain/studio";
@@ -189,7 +189,7 @@ function Review({ source, build }: { source: Source; build?: Build }) {
   const navigate = useNavigate();
   const [lit, setLit] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const player = useRef<HTMLVideoElement>(null);
+  const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const filed = source.status === "filed";
   const media = recordingFor(source.id);
   const open = openFindingsIn(source).length;
@@ -329,7 +329,11 @@ function Review({ source, build }: { source: Source; build?: Build }) {
             <Section title={words} hint={[source.file, source.told].filter(Boolean).join(" · ")}>
               <div className="flex flex-col gap-4">
                 {media ? (
-                  <video ref={player} src={media.url} controls className={cn("w-full rounded-control", !media.video && "h-12")} aria-label="Recording" />
+                  media.video ? (
+                    <video ref={player} src={media.url} controls className="w-full rounded-control" aria-label="Recording" />
+                  ) : (
+                    <audio ref={player} src={media.url} controls className="w-full" aria-label="Recording" />
+                  )
                 ) : null}
                 {unnamed.map(([key, name]) => (
                   <Select
@@ -423,6 +427,7 @@ function FindingRow({
         ]
       : [];
   const key = targetKey(f.target);
+  const place = locked && build && f.status === "accepted" ? placeOf(f, build) : null;
   const set = (patch: Partial<SourceFinding>) => updateFinding(source.id, f.id, patch);
 
   return (
@@ -477,7 +482,9 @@ function FindingRow({
         ) : null}
         <span className="ml-auto flex gap-1.5">
           {locked ? (
-            <span className="text-footnote text-label-secondary">{f.status === "accepted" ? "Used" : "Not used"}</span>
+            <span className="text-footnote text-label-secondary">
+              {place ? <>Used in: <Link to={place.to} className="font-medium text-accent-text hover:underline">{place.label}</Link></> : f.status === "accepted" ? "Used" : "Not used"}
+            </span>
           ) : f.status === "open" ? (
             <>
               <Button size="sm" variant="ghost" onClick={() => set({ status: "discarded" })}>Discard</Button>

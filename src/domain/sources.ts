@@ -11,6 +11,7 @@ import type {
 } from "@/data/types";
 import { P, partyName } from "@/data/people";
 import { openIssues, unsettledConcepts } from "@/domain/rules";
+import { buildPath } from "@/domain/studio";
 
 /**
  * Turns anything the TPM gathered into things they can use. Emails, transcripts and notes are really
@@ -313,6 +314,33 @@ export function draftGuide(who: Party, build?: Build, state?: BuildState): Guide
 export const acceptedFindings = (i: Source) => i.findings.filter((f) => f.status === "accepted");
 export const openFindingsIn = (i: Source) => i.findings.filter((f) => f.status === "open");
 
+const sameTarget = (a: FindingTarget, b: FindingTarget) => a.type === b.type && "id" in a && "id" in b && a.id === b.id;
+
+/** Every source with something used in one place on a product. For a gap, only the one that decided it. */
+export function usedFrom(sources: Source[], buildId: string, target: FindingTarget, decision?: string): Source[] {
+  return sources.filter(
+    (s) =>
+      s.status === "filed" &&
+      s.buildId === buildId &&
+      acceptedFindings(s).some((f) => sameTarget(f.target, target) && (decision === undefined || f.text === decision)),
+  );
+}
+
+/** Where a used item went on the product, in words, and the page that shows it. */
+export function placeOf(finding: SourceFinding, build: Build): { label: string; to: string } | null {
+  const t = finding.target;
+  if (t.type === "person")
+    return finding.kind === "question"
+      ? { label: `Question for ${partyName(t.party)}`, to: buildPath(build.id, "check") }
+      : { label: t.party.role === "tpm" ? "Your to-do list" : `Follow-up with ${partyName(t.party)}`, to: t.party.role === "tpm" ? "/inbox" : "/inbox?tab=follow-ups" };
+  if (t.type === "part") {
+    const part = build.parts.find((p) => p.id === t.id);
+    return part ? { label: part.title, to: buildPath(build.id, "build") } : null;
+  }
+  const point = t.type === "issue" ? build.issues.find((i) => i.id === t.id)?.title : build.concepts.find((c) => c.id === t.id)?.name;
+  return point ? { label: point, to: buildPath(build.id, "check") } : null;
+}
+
 export function fileBlock(i: Source): string | null {
   if (!i.buildId) return "Choose which product this is for";
   const open = openFindingsIn(i).length;
@@ -435,10 +463,15 @@ const DOCUMENT_WORDS: [string, RegExp][] = [
   ["brief", /brief/i],
 ];
 
+const RECORDINGS = "mp3 m4a wav ogg oga opus aac amr flac wma webm mp4 m4v mov mkv avi 3gp mpg mpeg".split(" ");
+const kindOf = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
+/** Audio or video, going by the file's name. Anything else can't be an interview recording or a voice note. */
+export const isRecording = (name: string) => RECORDINGS.includes(kindOf(name));
+
 /** Best guess from the file's name and what's in it. The TPM can change it. */
 export function sortFile(name: string, text: string, documentIds: string[]): Sorted {
-  const kind = name.split(".").pop()?.toLowerCase() ?? "";
-  if (["mp3", "m4a", "wav", "ogg", "opus", "aac", "amr", "webm", "mp4", "mov"].includes(kind))
+  const kind = kindOf(name);
+  if (isRecording(name))
     return /voice|memo|note|ptt|audio|whatsapp/i.test(name) || ["ogg", "opus", "amr"].includes(kind) ? "voice" : "interview";
   if (kind === "eml" || kind === "msg") return "email";
   if (kind === "vtt" || kind === "srt") return "transcript";

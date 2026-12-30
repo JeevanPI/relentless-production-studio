@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { TextArea } from "@/components/TextArea";
 import { useToast } from "@/components/toastContext";
 import type { CaptureMethod, Source } from "@/data/types";
+import { isRecording } from "@/domain/sources";
 import { cn } from "@/lib/cn";
 import { useWorking } from "@/lib/useWorking";
 import { captureSource, editSource } from "@/store/studio";
@@ -37,6 +38,7 @@ export function CapturePanel({ source }: { source: Source }) {
 
   const pickMedia = (blob: Blob, name: string) => {
     if (!blob.size) return setError("That file is empty. Choose another one.");
+    if (!isRecording(name)) return setError("That isn't a recording. Choose an audio or video file, or use another way above.");
     keepRecording(source.id, blob);
     setFile(name);
     setError("");

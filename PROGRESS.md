@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 71 unit tests, type check, lint and build all pass.
+- **Checks:** 73 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -60,6 +60,12 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**Where each source was used**
+- A used source lists where each item went, with a link. Parts and decided gaps on the product link back to the source.
+- Only audio and video can be added as a recording or voice note. A Word file added as a voice note used to get a sample transcript,
+  whose made-up items could then be used on the product.
+- The audio player is no longer cut off.
 
 **Interviews are part of the product, not a separate flow**
 - The interview page shows the product's own six steps, with Collect open, instead of three steps of its own. So do emails and notes.
