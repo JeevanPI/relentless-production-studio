@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { Button, type ButtonVariant } from "@/components/Button";
 
-/** A button that opens the file picker. Only the file's name is kept: nothing leaves the browser. */
+/** A button that opens the file picker. Nothing leaves the browser. */
 export function FilePick({
   onPick,
   children,

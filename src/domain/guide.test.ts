@@ -63,7 +63,7 @@ describe("the guide at the top of every workspace", () => {
     for (const t of b.tests) if (t.failsFirst) act(() => store.fixBuildTest(id, t.id));
     act(() => store.runBuildTests(id));
     expect(at()).toBe(BUILD_STEPS.findIndex((x) => x.key === "approve"));
-    expect(buildActions(b, s().builds[id])[0].title).toMatch(/source documents? approved/);
+    expect(buildActions(b, s().builds[id])[0].title).toBe("Approve the product");
     expect(seen).toEqual([...seen].sort((x, y) => x - y));
   });
 

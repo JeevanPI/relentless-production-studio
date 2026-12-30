@@ -21,11 +21,11 @@ import {
   changeSignOffBlock,
   currentBuildStep,
   currentChangeStep,
-  documentApprovalsDue,
-  documentsInUse,
+  documentsCovered,
   draftedParts,
   lastRun,
   missingDocuments,
+  needsApproval,
   openFindings,
   openIssues,
   openTasks,
@@ -33,7 +33,6 @@ import {
   releaseChecks,
   testStatus,
   unsettledConcepts,
-  unsignedDocuments,
   visibleIssues,
   type BuildStep,
   type ChangeStep,
@@ -139,7 +138,7 @@ export function buildPill(build: Build, state: BuildState): Pill {
   if (state.liveAt) return { label: "Live", tone: "success" };
   const step = shownBuildStep(build, state);
   if (step === "test" && testStatus(state) === "failed") return { label: "Tests failing", tone: "danger" };
-  if (step === "approve") return unsignedDocuments(build, state).length ? { label: "Getting approvals", tone: "waiting" } : approvalPill(state);
+  if (step === "approve") return approvalPill(state);
   if (step === "live") return { label: "Ready to release", tone: "approved" };
   return { label: BUILD_STEPS.find((x) => x.key === step)!.label, tone: step === "start" ? "neutral" : "review" };
 }
@@ -195,6 +194,8 @@ export interface FollowUp {
   /** When the TPM last asked. Not set means nobody has been asked yet. */
   askedAt?: string;
   due?: string;
+  /** Can be recorded early, but nothing waits for it, so it isn't listed as something to chase. */
+  optional?: boolean;
   /** The insurer's approval pack goes with it. */
   pack?: boolean;
   to: string;
@@ -202,12 +203,25 @@ export interface FollowUp {
 
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** Names each document and version in the request, so one reply approves them all. */
+function coveredText(build: Build, state: BuildState, signOffId: string): string {
+  const docs = documentsCovered(build, state, signOffId).filter((a) => state.artefacts[a.id].status === "draft");
+  if (!docs.length) return "";
+  const lines = docs.map((a) => {
+    const d = state.artefacts[a.id];
+    const files = [d.file, ...(d.extra ?? [])].filter(Boolean).join(", ");
+    return `- ${a.name}, version ${d.version}${files ? ` (${files})` : ""}`;
+  });
+  return `\nIt was built from these. Please confirm they are the right versions:\n${lines.join("\n")}`;
+}
+
 export function followUps(s: StudioState): FollowUp[] {
   const list: FollowUp[] = [];
   for (const build of allBuilds(s)) {
     const state = s.builds[build.id];
     if (!state || state.liveAt) continue;
     const base = { workName: build.name, workId: build.id, work: "build" as const };
+    const ready = !buildReadiness(build, state);
     for (const doc of build.artefacts) {
       const d = state.artefacts[doc.id];
       const name = lower(doc.name);
@@ -215,11 +229,12 @@ export function followUps(s: StudioState): FollowUp[] {
       if (d.notNeeded || (doc.id === "interview" && d.status === "missing")) continue;
       if (d.status === "missing" && doc.from.role !== "tpm")
         list.push({ ...base, id: `${build.id}-d-${doc.id}`, type: "document", party: doc.from, refId: doc.id, text: doc.name, ask: `Please send me the ${name}.`, askedAt: d.askedAt, to: buildPath(build.id, "start") });
-      if (d.status === "draft" && doc.signsOff.role !== "tpm")
+      // Approving the finished product covers its documents, so this is only for one that is approved early.
+      if (d.status === "draft" && doc.signsOff.role !== "tpm" && needsApproval(doc) && !ready)
         list.push({
           ...base, id: `${build.id}-r-${doc.id}`, type: "review", party: doc.signsOff, refId: doc.id, text: `Approval of the ${name}`,
-          ask: doc.id === "interview" ? "Please confirm that my notes from our conversation are right." : `Please confirm you approve version ${d.version} of the ${name}${d.file ? ` (${d.file})` : ""}.`,
-          askedAt: d.askedAt, to: buildPath(build.id, "approve"),
+          ask: `Please confirm you approve version ${d.version} of the ${name}${d.file ? ` (${d.file})` : ""}.`,
+          askedAt: d.askedAt, optional: !d.askedAt, to: buildPath(build.id, "start"),
         });
     }
     for (const q of state.questions) {
@@ -227,8 +242,8 @@ export function followUps(s: StudioState): FollowUp[] {
     }
     // Only whoever is next in the order, and only once there is something to approve.
     const next = build.signOffs.find((x) => !state.signedOff[x.id]);
-    if (next && next.party.role !== "tpm" && !buildReadiness(build, state))
-      list.push({ ...base, id: `${build.id}-s-${next.id}`, type: "signoff", party: next.party, refId: next.id, text: `Approval of the product: ${lower(next.what)}`, ask: `Please approve version ${state.version}: ${lower(next.what)}.`, askedAt: state.asked[next.id], pack: next.party.role === "insurer", to: buildPath(build.id, "approve") });
+    if (next && next.party.role !== "tpm" && ready)
+      list.push({ ...base, id: `${build.id}-s-${next.id}`, type: "signoff", party: next.party, refId: next.id, text: `Approval of the product: ${lower(next.what)}`, ask: `Please approve version ${state.version}: ${lower(next.what)}.${coveredText(build, state, next.id)}`, askedAt: state.asked[next.id], pack: next.party.role === "insurer", to: buildPath(build.id, "approve") });
   }
   for (const action of s.actions) {
     if (action.doneAt || action.owner.role === "tpm") continue;
@@ -250,6 +265,9 @@ export function followUps(s: StudioState): FollowUp[] {
   return list;
 }
 
+/** What the TPM needs from people: everything but the approvals that can simply wait for the finished product. */
+export const toChase = (s: StudioState) => followUps(s).filter((f) => !f.optional);
+
 /** Asked, and no reply recorded yet. Longest wait first. */
 export function waitingOn(s: StudioState): FollowUp[] {
   return followUps(s)
@@ -269,7 +287,7 @@ export interface PersonFollowUps {
 /** One entry per person, so the TPM can send one message for everything they need from them. */
 export function followUpsByPerson(s: StudioState): PersonFollowUps[] {
   const people: PersonFollowUps[] = [];
-  for (const item of followUps(s)) {
+  for (const item of toChase(s)) {
     const known = people.find((p) => sameParty(p.party, item.party));
     if (known) known.items.push(item);
     else people.push({ party: item.party, items: [item] });
@@ -331,10 +349,6 @@ export function buildActions(build: Build, state: BuildState): InboxItem[] {
   const drafts = draftedParts(build, state);
   if (drafts.length && !missingDocuments(build, state).length && !openIssues(build, state).length && !concepts.length)
     add("parts", "build", { kind: "approval", agent: "builder", priority: 2, title: `Approve ${n(drafts.length, "drafted part")} of the product`, why: drafts.map((p) => p.title).slice(0, 3).join(", "), action: "Review drafts" });
-  // Approvals already asked for are follow-ups, not something to do now.
-  const toApprove = documentsInUse(build, state).filter((d) => state.artefacts[d.id].status === "draft" && !state.artefacts[d.id].askedAt);
-  if (toApprove.length && documentApprovalsDue(build, state))
-    add("docs", "approve", { kind: "document", agent: "planner", priority: 1, title: `Get ${n(toApprove.length, "source document")} approved`, why: "The product is built from these, so they are approved before it is.", action: "Get approvals" });
   if (!drafts.length && (status === "not_run" || status === "stale"))
     add("run", "test", { kind: "test", agent: "test", priority: 2, title: status === "stale" ? "Re-test the new version" : "Run the tests", why: `Version ${state.version} hasn't been tested.`, action: "Run tests" });
   if (!buildReadiness(build, state)) {

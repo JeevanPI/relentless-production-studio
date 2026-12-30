@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 53 unit tests, type check, lint and build all pass.
+- **Checks:** 57 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -23,7 +23,9 @@ Update it with every piece of work: add to the log, and move anything settled ou
 | Products go live on Insly | It is the trading platform. Confirmed 30 December 2026 |
 | No risk scoring or VRI in Product Studio | The Haulage system does that, for underwriters, before a quote. Product Studio builds the product itself |
 | Steps only move forwards | Being sent back to Collect was confusing. Only a change, such as replacing a document, reopens a step |
-| Source documents are approved in step 5, not step 1 | Otherwise Collect stays unfinished until everyone has replied. An approval can still be recorded early |
+| One approval per person, covering the product and their documents | Asking for each document, then the product, asked the same people twice. Who approved each document version is still recorded (PS-1.5), and one can still be recorded early |
+| Interviews, emails and notes aren't approved | They are evidence. The TPM checks what was found in them |
+| Any new or replaced file after testing makes a new version | People approve the documents with the product, so a changed document has to clear the approvals |
 | Trading route stays on Create product | Story PS-1.1 asks for it, and it decides which questions, rules and documents are built |
 
 ## Open questions for the client
@@ -33,6 +35,9 @@ Update it with every piece of work: add to the log, and move anything settled ou
 3. Who approves the underwriting guidelines, question set and rating workbook? Shown as "To confirm" (PS-0.3)
 4. Which note-taker is used for calls, and how long should recordings be kept?
 5. What does "live" mean, and when do the two weeks start and end?
+6. Is one approval per person, covering their documents, acceptable to the insurers and to Compliance?
+7. Should the approval pack hold a target market statement and a fair value assessment? UK product rules (FCA PROD 4) expect
+   the maker of a product to have these, unless the product is exempt. Compliance needs to say what applies, and who is the lead manufacturer.
 
 ## Known limits of the demo
 
@@ -40,6 +45,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
 - Libraries in the knowledge base can be read but not edited (PS-0.4).
 - Products that were live before Product Studio show a sample of their questions and rules, and say so. Products built in
   the app show everything.
+- Added documents can be opened until the page is refreshed. After that an example is shown, and says so.
 - Work is saved in one browser only. **Start again with fresh data** clears it, including products you created.
 
 ## Next
@@ -51,6 +57,12 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**One approval per person**
+- Step 5 has three approvals, however many files were added. Each lists the documents it covers, and each document opens.
+- Early document approvals are optional, under More in Collect, and are no longer listed as something to chase.
+- Files added together for one document are kept together. Before, the second replaced the first.
+- The approval pack says which documents aren't approved yet, instead of naming the approver as if they were.
 
 **What was built, and this progress file**
 - Every live product has a "What was built" tab: counts, every question, rule and rating factor, hidden fields, tests and

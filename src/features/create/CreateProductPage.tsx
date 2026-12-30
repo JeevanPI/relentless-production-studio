@@ -19,6 +19,7 @@ import type { CreateDraft, InsuranceClass, TradingRoute } from "@/data/types";
 import { cn } from "@/lib/cn";
 import { addDays, longDate } from "@/lib/dates";
 import { useWorking } from "@/lib/useWorking";
+import { DRAFT, claimDraftFiles, keepFile } from "@/features/documents/files";
 import { createProduct, saveDraft, useStudio } from "@/store/studio";
 import { buildPath } from "@/domain/studio";
 
@@ -122,6 +123,7 @@ export function CreateProductPage() {
         draft.files,
         draft.sourceId,
       );
+      claimDraftFiles(id, draft.files);
       showToast("Product created. Here's its workspace.");
       navigate(buildPath(id), { replace: true });
     });
@@ -299,7 +301,7 @@ export function CreateProductPage() {
                       </Button>
                     </span>
                   ) : (
-                    <FilePick label={`Add ${d.name}`} onPick={(f) => change({ files: { ...draft.files, [d.id]: f.name } })}>
+                    <FilePick label={`Add ${d.name}`} onPick={(f) => { keepFile(DRAFT, d.id, f); change({ files: { ...draft.files, [d.id]: f.name } }); }}>
                       Add file
                     </FilePick>
                   )}

@@ -4,7 +4,8 @@ import { Modal } from "@/components/Modal";
 import { TextArea } from "@/components/TextArea";
 import { useToast } from "@/components/toastContext";
 import { partyName, sameParty } from "@/data/people";
-import { followUps, type FollowUp } from "@/domain/studio";
+import { documentsCovered } from "@/domain/rules";
+import { allBuilds, followUps, type FollowUp } from "@/domain/studio";
 import { answerQuestion, completeAction, completeTask, signBuild, signChange, signDocument, useStudio } from "@/store/studio";
 import { EvidenceModal } from "@/features/follow-ups/EvidenceModal";
 import { MessageModal } from "@/features/follow-ups/MessageModal";
@@ -31,6 +32,9 @@ export function useFollowUp() {
   const close = () => setItem(null);
   const also = item?.type === "review" ? all.filter((f) => f.type === "review" && f.id !== item.id && sameParty(f.party, item.party)) : [];
 
+  const build = item?.type === "signoff" && item.work === "build" ? allBuilds(studio).find((b) => b.id === item.workId) : undefined;
+  const covers = build && item ? documentsCovered(build, studio.builds[build.id], item.refId).map((a) => `${a.name}, version ${studio.builds[build.id].artefacts[a.id].version}`) : [];
+
   const dialogs = (
     <>
       {asking?.length ? <MessageModal key={asking.map((i) => i.id).join()} items={asking} onClose={() => setAsking(null)} /> : null}
@@ -38,6 +42,7 @@ export function useFollowUp() {
         <EvidenceModal
           key={item.id}
           title={`Record ${partyName(item.party)}'s approval`}
+          covers={covers}
           also={also.map((f) => ({ id: f.id, label: `${f.text}, ${f.workName}` }))}
           onClose={close}
           onSave={(evidence, ids) => {

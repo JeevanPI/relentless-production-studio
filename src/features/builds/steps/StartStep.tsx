@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FileText, Mic, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/Button";
@@ -12,17 +13,20 @@ import { useToast } from "@/components/toastContext";
 import { partyLabel, partyName } from "@/data/people";
 import { ROUTES } from "@/data/products";
 import type { Artefact, ArtefactStatus } from "@/data/types";
-import { completeness, documentsInUse } from "@/domain/rules";
+import { completeness, documentsInUse, needsApproval } from "@/domain/rules";
 import { ago, shortDate } from "@/lib/dates";
+import { plural } from "@/lib/format";
 import { useWorking } from "@/lib/useWorking";
 import { addDocument, markNotNeeded, replaceDocument, signDocument, useStudio } from "@/store/studio";
 import type { StepProps } from "@/features/builds/BuildWorkspacePage";
 import { useFollowUp } from "@/features/follow-ups/useFollowUp";
+import { DocumentViewer } from "@/features/documents/DocumentViewer";
+import { keepFile } from "@/features/documents/files";
 import { SourceRow } from "@/features/sources/SourceRow";
 
 const STATUS: Record<ArtefactStatus, { label: string; tone: StatusTone }> = {
   missing: { label: "Missing", tone: "neutral" },
-  draft: { label: "Not approved yet", tone: "warning" },
+  draft: { label: "Read", tone: "neutral" },
   signed_off: { label: "Approved", tone: "success" },
 };
 
@@ -31,6 +35,7 @@ export function StartStep({ build, state }: StepProps) {
   const showToast = useToast();
   const { working, run } = useWorking();
   const { all, ask, record, dialogs } = useFollowUp();
+  const [open, setOpen] = useState<Artefact | null>(null);
   const live = Boolean(state.liveAt);
   const total = completeness(build, state);
   const inUse = documentsInUse(build, state);
@@ -57,6 +62,9 @@ export function StartStep({ build, state }: StepProps) {
     const menu = [
       ...(followUp
         ? [{ key: "ask", label: d.askedAt ? `Send ${partyName(followUp.party)} a reminder` : missing ? `Ask ${partyName(followUp.party)} for it` : `Ask ${partyName(followUp.party)} to approve it`, description: "Opens a message drafted for you", onSelect: () => ask([followUp]) }]
+        : []),
+      ...(d.status === "draft" && needsApproval(a) && (mine || followUp)
+        ? [{ key: "early", label: mine ? "Approve it early" : "Record an early approval", description: "Optional. Otherwise it's covered in step 5", onSelect: () => { if (followUp) record(followUp); else { signDocument(build.id, a.id); showToast(`${a.name} approved`); } } }]
         : []),
       ...(a.need === "depends" && missing
         ? [{ key: "skip", label: "Mark as not needed", onSelect: () => { markNotNeeded(build.id, a.id, true); } }]
@@ -88,13 +96,17 @@ export function StartStep({ build, state }: StepProps) {
                   ? isInterview ? null : `Usually from ${partyLabel(a.from)}`
                   : d.status === "signed_off"
                     ? `${mine ? "Approved by you" : `${partyName(a.signsOff)} approved it`}${d.evidence ? `: ${d.evidence}` : d.signedAt ? ` on ${shortDate(d.signedAt)}` : ""}`
-                    : `To be approved by ${mine ? "you" : partyLabel(a.signsOff)} in step 5`,
+                    : !needsApproval(a) ? "You check what was found, so it doesn't need approving" : `${mine ? "You approve" : `${partyLabel(a.signsOff)} approves`} it with the finished product`,
                 d.file,
+                d.extra?.length ? `and ${plural(d.extra.length, "more file")}` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
           </div>
+          {missing || isInterview ? null : (
+            <Button size="sm" variant="ghost" aria-label={`Open ${a.name}`} onClick={() => setOpen(a)}>Open</Button>
+          )}
           {live ? <StatusPill status={d.status} tone={STATUS[d.status].tone} label={STATUS[d.status].label} /> : working === a.id ? (
             <Working>Reading it</Working>
           ) : (
@@ -112,27 +124,14 @@ export function StartStep({ build, state }: StepProps) {
                 </Button>
               ) : null}
               {isInterview ? null : missing ? (
-                <FilePick label={`Add ${a.name}`} onPick={(f) => run(a.id, () => { addDocument(build.id, a.id, f.name); showToast(`${a.name} read and scored`); })}>
+                <FilePick label={`Add ${a.name}`} onPick={(f) => run(a.id, () => { keepFile(build.id, a.id, f); addDocument(build.id, a.id, f.name); showToast(`${a.name} read and scored`); })}>
                   Add file
                 </FilePick>
               ) : (
-                <FilePick label={`Replace ${a.name}`} variant="ghost" onPick={(f) => run(a.id, () => { replaceDocument(build.id, a.id, f.name); showToast("Compared with the last version"); })}>
+                <FilePick label={`Replace ${a.name}`} variant="ghost" onPick={(f) => run(a.id, () => { keepFile(build.id, a.id, f); replaceDocument(build.id, a.id, f.name); showToast("Compared with the last version"); })}>
                   Replace
                 </FilePick>
               )}
-              {d.status === "draft" ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    if (!mine) { if (followUp) record(followUp); return; }
-                    signDocument(build.id, a.id);
-                    showToast(`${a.name} approved`);
-                  }}
-                >
-                  {mine ? "Approve" : "Record approval"}
-                </Button>
-              ) : null}
               {menu.length ? (
                 <Menu trigger={<Button size="sm" variant="ghost" aria-label={`More for ${a.name}`}>More</Button>} items={menu} />
               ) : null}
@@ -183,7 +182,7 @@ export function StartStep({ build, state }: StepProps) {
       )}
       <Section
         title="Documents"
-        hint={`${inUse.length - missing.length} of ${inUse.length} added. Approvals can wait until step 5, or record one now if you already have it.`}
+        hint={`${inUse.length - missing.length} of ${inUse.length} added. They are approved with the finished product in step 5, so there is nothing to approve here.`}
         action={<ProgressBar className="w-44" label="Information complete" value={total} valueText={`${total}% complete`} tone={total >= 90 ? "green" : "accent"} />}
         flush
       >
@@ -200,7 +199,7 @@ export function StartStep({ build, state }: StepProps) {
           </section>
         ) : null}
         {done.length ? (
-          <Finished label={`${done.length} approved or not needed`}>
+          <Finished label={`${done.length} already approved or not needed`}>
             <ul>{done.map(row)}</ul>
           </Finished>
         ) : null}
@@ -222,6 +221,7 @@ export function StartStep({ build, state }: StepProps) {
       </Disclosure>
 
       {dialogs}
+      {open ? <DocumentViewer build={build} state={state} doc={open} onClose={() => setOpen(null)} /> : null}
     </div>
   );
 }

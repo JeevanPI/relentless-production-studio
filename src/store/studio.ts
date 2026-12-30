@@ -24,6 +24,7 @@ import type {
 } from "@/data/types";
 import {
   buildSignOffBlock,
+  documentsCovered,
   changeSignOffBlock,
   editsBlock,
   failingNow,
@@ -150,9 +151,9 @@ export function bump<T extends WorkState>(s: T): [T, NewEvent[]] {
   ];
 }
 
-/** Bump only once something has been tested or signed; before that a draft just changes. */
+/** Bump only once this version has been tested or signed; until then a draft just changes. */
 function touch(s: BuildState): [BuildState, NewEvent[]] {
-  return s.runs.length || Object.keys(s.signedOff).length ? bump(s) : [s, []];
+  return s.runs.some((r) => r.version === s.version) || Object.keys(s.signedOff).length ? bump(s) : [s, []];
 }
 
 /* ----------------------------------------------------------------------- new products -- */
@@ -194,17 +195,41 @@ export function addDocument(buildId: string, docId: string, file: string) {
   return updateBuild(buildId, (s, b) => {
     const doc = b.artefacts.find((a) => a.id === docId);
     if (!doc) return null;
+    // Something new to read after testing or an approval means a new version.
+    const [next, cleared] = touch(s);
     return [
       {
-        ...s,
+        ...next,
         artefacts: {
-          ...s.artefacts,
-          [docId]: { ...s.artefacts[docId], ...doc.onRead, status: "draft", version: 1, file, askedAt: undefined, signedAt: undefined, evidence: undefined, notNeeded: false },
+          ...next.artefacts,
+          [docId]: { ...s.artefacts[docId], ...doc.onRead, status: "draft", version: 1, file, extra: undefined, askedAt: undefined, signedAt: undefined, evidence: undefined, notNeeded: false },
         },
       },
       [
         me("document", `Added ${doc.name.toLowerCase()}`),
         { kind: "document", agent: "analyst", text: `${doc.name}: ${doc.onRead.note}`, read: [file], changed: ["Completeness score"] },
+        ...cleared,
+      ],
+    ];
+  });
+}
+
+/** Another file for a document that is already there, such as an endorsement. It's kept with it, not in place of it. */
+export function attachFile(buildId: string, docId: string, file: string) {
+  return updateBuild(buildId, (s, b) => {
+    const doc = b.artefacts.find((a) => a.id === docId);
+    const d = s.artefacts[docId];
+    if (!doc || !d || d.status === "missing") return null;
+    const [next, cleared] = touch(s);
+    return [
+      {
+        ...next,
+        artefacts: { ...next.artefacts, [docId]: { ...d, status: "draft", extra: [...(d.extra ?? []), file], askedAt: undefined, signedAt: undefined, evidence: undefined } },
+      },
+      [
+        me("document", `Added another file to ${doc.name.toLowerCase()}`),
+        { kind: "document", agent: "analyst", text: `Read ${file} with ${doc.name.toLowerCase()}`, read: [file], changed: [doc.name] },
+        ...cleared,
       ],
     ];
   });
@@ -218,7 +243,8 @@ export function replaceDocument(buildId: string, docId: string, file: string) {
     // The mock has one set of differences, used the first time a document is replaced.
     const changes = previous.changes ? [] : doc.nextVersion;
     const affected = [...new Set(changes.map((c) => c.affects))].filter((id) => s.parts[id]);
-    const [next, cleared] = affected.length ? touch(s) : [s, []];
+    // Always a new version once tested or approved: people approve the documents along with the product.
+    const [next, cleared] = touch(s);
     const parts = { ...next.parts };
     for (const id of affected) {
       parts[id] = {
@@ -233,7 +259,7 @@ export function replaceDocument(buildId: string, docId: string, file: string) {
         parts,
         artefacts: {
           ...next.artefacts,
-          [docId]: { ...previous, completeness: 100, missing: [], status: "draft", version: previous.version + 1, file, changes, signedAt: undefined, askedAt: undefined, evidence: undefined },
+          [docId]: { ...previous, completeness: 100, missing: [], status: "draft", version: previous.version + 1, file, extra: undefined, changes, signedAt: undefined, askedAt: undefined, evidence: undefined },
         },
       },
       [
@@ -457,9 +483,15 @@ export function signBuild(buildId: string, id: string, evidence?: string) {
   return updateBuild(buildId, (s, b) => {
     const item = b.signOffs.find((x) => x.id === id);
     if (!item || s.signedOff[id] || buildSignOffBlock(b, s, id)) return null;
+    const at = now();
+    // One approval covers the product and that person's documents. One approved earlier keeps its own record.
+    const docs = documentsCovered(b, s, id).filter((a) => s.artefacts[a.id].status === "draft");
+    const artefacts = { ...s.artefacts };
+    for (const a of docs) artefacts[a.id] = { ...artefacts[a.id], status: "signed_off", signedAt: at, askedAt: undefined, evidence };
+    const covers = docs.length ? `. Covers ${docs.map((a) => `${a.name.toLowerCase()} v${s.artefacts[a.id].version}`).join(", ")}` : "";
     return [
-      { ...s, signedOff: { ...s.signedOff, [id]: now() }, evidence: evidence ? { ...s.evidence, [id]: evidence } : s.evidence },
-      [me("approval", evidence ? `Recorded ${partyLabel(item.party)}'s approval of version ${s.version}: ${evidence}` : `Approved version ${s.version}: ${item.what.toLowerCase()}`)],
+      { ...s, artefacts, signedOff: { ...s.signedOff, [id]: at }, evidence: evidence ? { ...s.evidence, [id]: evidence } : s.evidence },
+      [me("approval", (evidence ? `Recorded ${partyLabel(item.party)}'s approval of version ${s.version}: ${evidence}` : `Approved version ${s.version}: ${item.what.toLowerCase()}`) + covers)],
     ];
   });
 }

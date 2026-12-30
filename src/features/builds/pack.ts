@@ -1,7 +1,7 @@
-import { partyLabel } from "@/data/people";
+import { partyLabel, partyName, partyTitle } from "@/data/people";
 import { slug } from "@/data/buildTemplate";
-import type { Build, BuildState, StudioState } from "@/data/types";
-import { documentsInUse, lastRun, totalCases } from "@/domain/rules";
+import type { Artefact, Build, BuildState, StudioState } from "@/data/types";
+import { documentsInUse, lastRun, needsApproval, totalCases } from "@/domain/rules";
 import { allBuilds } from "@/domain/studio";
 import { dateTime, longDate } from "@/lib/dates";
 import { download, escapeHtml as h } from "@/lib/download";
@@ -10,6 +10,19 @@ export function downloadPack(studio: StudioState, buildId: string) {
   const build = allBuilds(studio).find((b) => b.id === buildId);
   const state = studio.builds[buildId];
   if (build && state) download(`approval-pack-${slug(build.name)}-v${state.version}.html`, packHtml(build, state), "text/html");
+}
+
+function documentRow(a: Artefact, state: BuildState): string[] {
+  const d = state.artefacts[a.id];
+  const name = `${a.name}${d.extra?.length ? ` (${[d.file, ...d.extra].filter(Boolean).join(", ")})` : ""}`;
+  // This page goes outside the business, so "You" would be read as the insurer.
+  const who = a.signsOff.role === "tpm" ? `${partyName(a.signsOff)} (${partyTitle(a.signsOff)})` : partyLabel(a.signsOff);
+  const by = !needsApproval(a)
+    ? "Used as evidence. What was found was checked by the Technical Product Manager"
+    : d.status !== "signed_off"
+      ? `Not approved yet. ${who} approves it with the product`
+      : `${who}${d.evidence ? `: ${d.evidence}` : d.signedAt ? `, ${longDate(d.signedAt)}` : ""}`;
+  return [name, String(d.version), by];
 }
 
 /** The insurer's approval pack as one printable page. */
@@ -24,7 +37,7 @@ export function packHtml(build: Build, state: BuildState): string {
 <h1>${h(build.name)}</h1><p>Approval pack for ${h(build.carrier)}, version ${state.version}. Illustrative data.</p>
 <h2>The product</h2><p>${h(build.brief)}</p>${table(["Variant", "Customers"], state.variants.map((v) => [v.name, v.audience || "Not described"]))}
 ${build.parts.filter((p) => p.rows.length).map((p) => `<h2>${h(p.title)}</h2><p>${h(p.summary)}</p>${table(p.columns, p.rows)}`).join("")}
-<h2>Documents</h2>${table(["Document", "Version", "Approved by"], documentsInUse(build, state).map((a) => [a.name, String(state.artefacts[a.id].version), `${partyLabel(a.signsOff)}${state.artefacts[a.id].evidence ? `: ${state.artefacts[a.id].evidence}` : state.artefacts[a.id].signedAt ? `, ${longDate(state.artefacts[a.id].signedAt!)}` : ""}`]))}
+<h2>Documents</h2>${table(["Document", "Version", "Approved by"], documentsInUse(build, state).map((a) => documentRow(a, state)))}
 <h2>Test record</h2><p>${run ? `${totalCases(build.tests)} checks on version ${run.version}, ${dateTime(run.at)}: ${run.failed.length ? `${run.failed.length} tests failed` : "all passed"}.` : "Not tested."}</p>${table(["Test", "Cases", "Result"], build.tests.map((t) => [t.name, String(t.cases), run?.failed.includes(t.id) ? "Failed" : "Passed"]))}
 <h2>Decisions</h2>${table(["Point", "Decision"], build.issues.filter((i) => state.issues[i.id]?.decision).map((i) => [i.title, state.issues[i.id].decision!]))}
 </body></html>`;

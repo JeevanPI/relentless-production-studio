@@ -62,13 +62,13 @@ function signedDocs(build: Build, daysBack: number): Record<string, ArtefactStat
       a.id,
       {
         completeness: 100,
-        status: "signed_off",
+        status: a.id === "interview" ? "draft" : "signed_off",
         version: a.id === "authority" ? 2 : 1,
         missing: [],
         file: `${a.id}.${a.id === "rating" ? "xlsx" : a.id === "interview" ? "mp4" : "pdf"}`,
-        signedAt: daysAgo(daysBack, 15),
+        signedAt: a.id === "interview" ? undefined : daysAgo(daysBack, 15),
         note: a.id === "brief" ? undefined : a.onRead.note,
-        evidence: a.signsOff.role === "tpm" ? undefined : `Email, ${shortDate(daysAgo(daysBack))}`,
+        evidence: a.signsOff.role === "tpm" || a.id === "interview" ? undefined : `Email, ${shortDate(daysAgo(daysBack))}`,
       } satisfies ArtefactState,
     ]),
   );

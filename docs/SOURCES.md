@@ -21,6 +21,12 @@ Whatever the TPM needs from someone (a document, an answer, an approval or a tas
 The Planner agent drafts one message for all of it. The TPM sends it in their own way, then records what came back.
 Approvals are kept with how, when and what was said.
 
+Documents don't need approvals of their own. Each person approves once, in step 5, and that covers the finished product and
+the documents they are responsible for. Emails, interviews and notes are checked by the TPM, not approved.
+
+Several files added together for one document, such as a wording and its endorsement, are kept together. A file added later
+replaces the version before it.
+
 ## What we took from established tools
 
 | Practice | Where it comes from |
@@ -39,7 +45,7 @@ Approvals are kept with how, when and what was said.
 | Emails (.eml or pasted), transcripts (VTT, SRT, TXT or pasted) and notes | Really read, using simple word rules rather than AI |
 | Sorting files | Really done, from the file's name and type, and from the text of emails, transcripts and notes |
 | Recording and playback | Real. Kept in the browser tab's memory only, and lost on refresh |
-| Documents (PDF, Word, Excel) | Not read. Each shows a sample result; only the file's name is kept |
+| Documents (PDF, Word, Excel) | Not read by an agent: each shows a sample result. The file can be opened until the page is refreshed, then an example is shown |
 | Speech-to-text for recordings and voice notes | Not connected. A sample transcript is shown, and labelled as one |
 | Outlook .msg files | Not read. The TPM is asked to paste the email instead |
 | Sending messages | Not done here, on purpose. The TPM sends them |

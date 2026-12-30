@@ -12,11 +12,14 @@ const HOW = ["Email", "Phone call", "Meeting", "Signed document"];
 /** Approvals are given outside Product Studio, so each one is kept with how, when and what was said. */
 export function EvidenceModal({
   title,
+  covers = [],
   also = [],
   onClose,
   onSave,
 }: {
   title: string;
+  /** Documents this approval includes, so it's clear what is being recorded. */
+  covers?: string[];
   /** Other things the same person may have approved in the same message. */
   also?: { id: string; label: string }[];
   onClose: () => void;
@@ -49,6 +52,13 @@ export function EvidenceModal({
       }
     >
       <div className="flex flex-col gap-4">
+        {covers.length ? (
+          <div className="rounded-control bg-bg-elevated-2 px-3 py-2.5 text-callout text-label-secondary">
+            <p className="font-medium text-label">This covers the finished product and:</p>
+            <ul className="mt-1 list-disc pl-5">{covers.map((c) => <li key={c}>{c}</li>)}</ul>
+            <p className="mt-2">If they say one is wrong, don't record it yet. Replace the document in Collect, and the agents rebuild what it affects.</p>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="How they approved it" value={form.how} onChange={(e) => set({ how: e.target.value })} options={HOW.map((h) => ({ value: h, label: h }))} />
           <TextField label="When" type="date" max={today} value={form.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />

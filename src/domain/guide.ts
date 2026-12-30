@@ -6,8 +6,6 @@ import {
   CHANGE_STEPS,
   buildStepsDone,
   changeStepsDone,
-  documentApprovalsDue,
-  documentsInUse,
   draftedParts,
   lastRun,
   missingDocuments,
@@ -17,7 +15,6 @@ import {
   testStatus,
   unmappedFields,
   unsettledConcepts,
-  unsignedDocuments,
   visibleIssues,
   type BuildStep,
   type ChangeStep,
@@ -81,7 +78,7 @@ const BUILD_ABOUT: Record<BuildStep, string> = {
   check: "The agents compare everything you add. Resolve anything that's missing or doesn't match.",
   build: "The agents draft the product from what you gathered. Read each part, then approve it or send it back.",
   test: "The agents check every price, rule, form and document. It can't be approved until everything passes.",
-  approve: "First the source documents, then the product: you, the lead underwriter and the insurer. Get their approval by email or phone, and record it here.",
+  approve: "One approval each: you, then the lead underwriter, then the insurer. It covers the finished product and the documents it was built from. Get theirs by email or phone, and record it here.",
   live: "Choose the date and release it. The agents keep watching it afterwards.",
 };
 
@@ -162,11 +159,10 @@ function buildTasks(build: Build, state: BuildState, step: BuildStep): StepTask[
     case "test":
       return testTasks(state);
     case "approve": {
-      const unsigned = unsignedDocuments(build, state).length;
       const tasks = signTasks(build.signOffs, state);
       const insurer = build.signOffs.findIndex((s) => s.party.role === "insurer");
       if (insurer >= 0) tasks.splice(insurer, 0, { label: "Email the approval pack", done: Boolean(state.packSentAt) });
-      return [{ label: "Get the source documents approved", done: !unsigned, note: unsigned ? `${unsigned} of ${documentsInUse(build, state).length} left` : undefined }, ...tasks];
+      return tasks;
     }
     case "live":
       return [
@@ -271,10 +267,9 @@ function describe(
 
 const waitingFor = (s: StudioState, id: string) => waitingOn(s).filter((w) => w.workId === id);
 
-/** Document approvals only count as the thing being waited for once the Approve step is reached. */
+/** An early document approval never holds a step up: approving the finished product covers it. */
 function buildWaiting(s: StudioState, build: Build): FollowUp[] {
-  const due = documentApprovalsDue(build, s.builds[build.id]);
-  return waitingFor(s, build.id).filter((w) => w.type !== "review" || due);
+  return waitingFor(s, build.id).filter((w) => w.type !== "review");
 }
 
 export function buildSteps(s: StudioState, build: Build): GuideStep[] {

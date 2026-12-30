@@ -69,11 +69,11 @@ export const SIGN_OFF_MATRIX: {
   when: string;
   fixed: "Fixed" | "To confirm";
 }[] = [
-  { item: "Authority letter", prepares: "Insurer", signs: "Insurer", when: "Before the build is approved", fixed: "Fixed" },
-  { item: "Underwriting guidelines", prepares: "Lead underwriter", signs: "Lead underwriter", when: "Before the build is approved", fixed: "To confirm" },
-  { item: "Question set", prepares: "Lead underwriter", signs: "Lead underwriter", when: "Before the build is approved", fixed: "To confirm" },
-  { item: "Policy wording", prepares: "Insurer or in-house", signs: "Insurer", when: "Before the build is approved", fixed: "Fixed" },
-  { item: "Rating workbook", prepares: "Actuary", signs: "Lead underwriter", when: "Before the build is approved", fixed: "To confirm" },
+  { item: "Authority letter", prepares: "Insurer", signs: "Insurer", when: "With the finished product, or earlier", fixed: "Fixed" },
+  { item: "Underwriting guidelines", prepares: "Lead underwriter", signs: "Lead underwriter", when: "With the finished product, or earlier", fixed: "To confirm" },
+  { item: "Question set", prepares: "Lead underwriter", signs: "Lead underwriter", when: "With the finished product, or earlier", fixed: "To confirm" },
+  { item: "Policy wording", prepares: "Insurer or in-house", signs: "Insurer", when: "With the finished product, or earlier", fixed: "Fixed" },
+  { item: "Rating workbook", prepares: "Actuary", signs: "Lead underwriter", when: "With the finished product, or earlier", fixed: "To confirm" },
   { item: "Finished product: 1st", prepares: "Agents", signs: "Technical Product Manager", when: "After every test passes", fixed: "Fixed" },
   { item: "Finished product: 2nd", prepares: "Agents", signs: "Lead underwriter", when: "After the TPM", fixed: "Fixed" },
   { item: "Finished product: 3rd", prepares: "Agents", signs: "Insurer", when: "After the lead underwriter", fixed: "Fixed" },

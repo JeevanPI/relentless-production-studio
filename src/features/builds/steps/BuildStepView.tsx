@@ -35,9 +35,6 @@ export function BuildStepView({ build, state }: StepProps) {
   const live = Boolean(state.liveAt);
   const part = build.parts.find((p) => p.id === selected) ?? build.parts[0];
   const ps = state.parts[part.id];
-  const unsigned = part.builtFrom
-    .map((id) => build.artefacts.find((a) => a.id === id))
-    .filter((a) => a && state.artefacts[a.id].status !== "signed_off" && !state.artefacts[a.id].notNeeded);
   const history = [...ps.history].reverse();
   const awaits = partAwaits(build, state, part.id);
   const canPreview = !partAwaits(build, state, "questions");
@@ -109,11 +106,6 @@ export function BuildStepView({ build, state }: StepProps) {
             {history.length > 1 && ps.status === "drafted" ? (
               <p className="rounded-control bg-tint-indigo px-3 py-2 text-callout text-indigo-text">
                 Changed in version {history[0].version}. {history[0].note}
-              </p>
-            ) : null}
-            {unsigned.length ? (
-              <p className="rounded-control bg-tint-orange px-3 py-2 text-callout text-orange-text">
-                Built from: {unsigned.map((a) => a!.name.toLowerCase()).join(", ")}. Not every one is approved yet, so this may change.
               </p>
             ) : null}
             <div className="flex flex-wrap items-center justify-between gap-3">

@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Page, Section } from "@/components/Parts";
 import { TabCount, Tabs } from "@/components/Tabs";
 import { AGENTS } from "@/data/people";
-import { followUps, inbox } from "@/domain/studio";
+import { toChase, inbox } from "@/domain/studio";
 import { useStudio } from "@/store/studio";
 import { InboxRow } from "@/features/inbox/InboxRow";
 import { FollowUps } from "@/features/follow-ups/FollowUps";
@@ -54,7 +54,7 @@ export function InboxPage() {
           },
           {
             value: "follow-ups",
-            label: <>Follow-ups <TabCount n={followUps(studio).length} /></>,
+            label: <>Follow-ups <TabCount n={toChase(studio).length} /></>,
             content: <FollowUps />,
           },
         ]}

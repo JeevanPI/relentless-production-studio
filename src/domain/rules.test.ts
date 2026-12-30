@@ -4,7 +4,7 @@ import { builtCode, builtParts } from "@/domain/built";
 import { P, TPM_NAME } from "@/data/people";
 import { draftMessage } from "@/domain/messages";
 import * as store from "@/store/studio";
-import { buildSignOffBlock, buildReadiness, currentBuildStep, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
+import { buildSignOffBlock, buildReadiness, currentBuildStep, documentsCovered, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
 import { allBuilds, allChanges, buildActions, checksFor, inbox, liveProducts, followUps, followUpsByPerson, waitingOn } from "@/domain/studio";
 
 const build = (id: string) => ({ b: allBuilds(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().builds[id] });
@@ -24,7 +24,6 @@ function readyProduct(trading: "referrals" | "aggregator" = "referrals") {
   for (const c of b.concepts) if (c.verdict === "to_confirm") store.setConcept(id, c.id, "not_needed");
   for (const m of b.mapping) if (!m.suggested) store.setMapping(id, m.id, m.options[0]);
   for (const p of b.parts) store.approvePart(id, p.id);
-  for (const a of b.artefacts) store.signDocument(id, a.id);
   store.runBuildTests(id);
   store.fixBuildTest(id, "pricing");
   store.runBuildTests(id);
@@ -119,12 +118,55 @@ describe("new products", () => {
     expect(s.parts.questions.status).toBe("approved");
   });
 
-  it("needs every document signed before the product can be", () => {
+  it("covers each person's documents with their one approval of the product", () => {
     const id = readyProduct();
-    store.replaceDocument(id, "templates", "new.docx");
+    const status = (doc: string) => build(id).s.artefacts[doc].status;
+    expect(buildReadiness(build(id).b, build(id).s)).toBeNull(); // no document approvals first
+    store.signBuild(id, "tpm");
+    expect([status("brief"), status("templates"), status("guidelines")]).toEqual(["signed_off", "signed_off", "draft"]);
+    const [ask] = followUps(store.getStudio()).filter((f) => f.workId === id);
+    expect(ask.ask).toContain("Underwriting guidelines, version 1 (guidelines.pdf)");
+    expect(ask.ask).not.toContain("Policy wording");
+    store.signBuild(id, "underwriter", 'Email, 3 Jan: "Approved"');
+    for (const doc of ["guidelines", "questions", "rating"]) expect(build(id).s.artefacts[doc]).toMatchObject({ status: "signed_off", evidence: 'Email, 3 Jan: "Approved"' });
+    expect([status("authority"), status("wording")]).toEqual(["draft", "draft"]);
+  });
+
+  it("covers every document that needs approving exactly once, and never the interview", () => {
+    for (const b of allBuilds(store.getStudio())) {
+      const s = store.getStudio().builds[b.id];
+      const covered = b.signOffs.flatMap((x) => documentsCovered(b, s, x.id).map((a) => a.id));
+      const expected = b.artefacts.filter((a) => a.id !== "interview" && s.artefacts[a.id].status !== "missing").map((a) => a.id);
+      expect([...covered].sort()).toEqual([...expected].sort());
+    }
+  });
+
+  it("clears approvals when any document changes, even if the agents find no differences", () => {
+    const id = readyProduct();
+    store.signBuild(id, "tpm");
+    store.replaceDocument(id, "wording", "v2.pdf");
     store.approvePart(id, "documents");
     store.runBuildTests(id);
-    expect(buildReadiness(build(id).b, build(id).s)).toBe("1 document not approved yet");
+    store.signBuild(id, "tpm");
+    expect(build(id).s.signedOff).toHaveProperty("tpm");
+    store.replaceDocument(id, "wording", "v3.pdf"); // the mock has no differences left to show
+    expect(build(id).s.signedOff).toEqual({});
+    expect(testStatus(build(id).s)).toBe("stale");
+  });
+
+  it("keeps several files for one document, as one new version", () => {
+    const id = readyProduct();
+    const before = build(id).s.version;
+    store.replaceDocument(id, "wording", "wording.pdf");
+    store.attachFile(id, "wording", "endorsement-1.pdf");
+    store.attachFile(id, "wording", "endorsement-2.pdf");
+    expect(build(id).s.artefacts.wording).toMatchObject({ file: "wording.pdf", extra: ["endorsement-1.pdf", "endorsement-2.pdf"] });
+    expect(build(id).s.version).toBe(before + 1);
+  });
+
+  it("only chases a document's own approval if the TPM asked for it early", () => {
+    const names = (id: string) => followUpsByPerson(store.getStudio()).flatMap((p) => p.items).filter((f) => f.workId === id && f.type === "review").map((f) => f.refId);
+    expect(names("pi-tech").sort()).toEqual(["authority", "wording"]);
   });
 
   it("needs every aggregator field matched before the mapping is approved", () => {

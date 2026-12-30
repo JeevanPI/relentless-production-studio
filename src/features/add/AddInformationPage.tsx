@@ -16,9 +16,10 @@ import { allBuilds, buildPath } from "@/domain/studio";
 import { cn } from "@/lib/cn";
 import { plural } from "@/lib/format";
 import { useWorking } from "@/lib/useWorking";
-import { addDocument, addSource, getStudio, replaceDocument, useStudio } from "@/store/studio";
+import { addDocument, addSource, attachFile, getStudio, replaceDocument, useStudio } from "@/store/studio";
 import { Recorder } from "@/features/sources/Recorder";
 import { keepRecording } from "@/features/sources/recordings";
+import { keepFile } from "@/features/documents/files";
 import { TOLD } from "@/features/sources/told";
 
 const READS = ["eml", "txt", "md", "vtt", "srt"];
@@ -118,10 +119,18 @@ export function AddInformationPage() {
 
   const submit = () =>
     run("read", () => {
+      // Two files for one document, such as a wording and its endorsement, are kept together.
+      const sofar = new Set<string>();
       const done = items.map((i): Outcome => {
         if (i.what.startsWith("doc:") && build) {
           const doc = documents.find((d) => d.id === i.what.slice(4))!;
           const was = getStudio().builds[build.id].artefacts[doc.id];
+          if (i.blob instanceof File) keepFile(build.id, doc.id, i.blob);
+          if (sofar.has(doc.id)) {
+            attachFile(build.id, doc.id, i.name);
+            return { key: i.key, ok: true, title: `${doc.name}: ${i.name}`, text: "Read, and kept with the other file for this document.", to: buildPath(build.id, "start") };
+          }
+          sofar.add(doc.id);
           if (was.status === "missing") addDocument(build.id, doc.id, i.name);
           else replaceDocument(build.id, doc.id, i.name);
           const now = getStudio().builds[build.id].artefacts[doc.id];
@@ -242,13 +251,14 @@ export function AddInformationPage() {
               const short = doc || !i.what;
               const exists = doc && build && studio.builds[build.id].artefacts[i.what.slice(4)]?.status !== "missing";
               const why = problem(i);
+              const together = doc && items.find((x) => x.what === i.what) !== i;
               return (
                 <li key={i.key} className={cn("relative flex flex-col gap-3 border-b border-separator px-4 py-4 last:border-0 md:px-5", short && "sm:flex-row sm:flex-wrap sm:items-center sm:py-3")}>
                   <div className="flex min-w-0 flex-1 items-start gap-3 pr-10">
                     <Icon className="mt-0.5 size-5 shrink-0 text-label-secondary" strokeWidth={1.5} aria-hidden />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="break-words text-body font-medium text-label">{short ? i.name : i.title}</span>
-                      {short ? (exists ? <span className="text-callout text-label-secondary">Replaces the version you have. You'll see what changed.</span> : null) : i.blob && i.title !== i.name ? <span className="truncate text-callout text-label-secondary">{i.name}</span> : null}
+                      {short ? (together ? <span className="text-callout text-label-secondary">Kept together with the other {documents.find((d) => `doc:${d.id}` === i.what)?.name.toLowerCase()} file.</span> : exists ? <span className="text-callout text-label-secondary">Replaces the version you have. You'll see what changed.</span> : null) : i.blob && i.title !== i.name ? <span className="truncate text-callout text-label-secondary">{i.name}</span> : null}
                     </span>
                     <IconButton className="absolute right-3 top-3" size="sm" label={`Remove ${i.name}`} icon={<X aria-hidden />} onClick={() => setItems(items.filter((x) => x.key !== i.key))} />
                   </div>

@@ -115,7 +115,7 @@ export function SourcesPage() {
                           <span className="truncate text-body font-medium text-label">{a.name}</span>
                           <span className="truncate text-callout text-label-secondary">{[b.name, d.file, `version ${d.version}`].filter(Boolean).join(" · ")}</span>
                         </span>
-                        <StatusPill status={d.status} tone={d.status === "signed_off" ? "success" : "warning"} label={d.status === "signed_off" ? "Approved" : "Needs approval"} />
+                        <StatusPill status={d.status} tone={d.status === "signed_off" ? "success" : "neutral"} label={d.status === "signed_off" ? "Approved" : "Read"} />
                       </Link>
                     </li>
                   ))}

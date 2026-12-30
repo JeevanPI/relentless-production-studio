@@ -314,6 +314,8 @@ export interface ArtefactState {
   missing: string[];
   note?: string;
   file?: string;
+  /** Other files that belong to the same document, such as an endorsement added with the wording. */
+  extra?: string[];
   /** When the TPM last asked for it: the document while missing, the approval once added. */
   askedAt?: string;
   signedAt?: string;

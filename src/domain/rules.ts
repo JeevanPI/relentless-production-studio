@@ -1,6 +1,7 @@
 import { IMPACT_AREAS } from "@/data/changes";
-import { partyName, partyTitle } from "@/data/people";
+import { partyName, partyTitle, sameParty } from "@/data/people";
 import type {
+  Artefact,
   Build,
   BuildState,
   Change,
@@ -77,8 +78,21 @@ export function missingDocuments(build: Build, state: BuildState) {
   return documentsInUse(build, state).filter((a) => state.artefacts[a.id].status === "missing");
 }
 
-export function unsignedDocuments(build: Build, state: BuildState) {
-  return documentsInUse(build, state).filter((a) => state.artefacts[a.id].status !== "signed_off");
+/** An interview is evidence, not a document someone issues. The TPM checks what was found in it instead. */
+export const needsApproval = (doc: Artefact) => doc.id !== "interview";
+
+/**
+ * The documents one approval of the product covers: the ones that person is responsible for. Nobody is
+ * asked twice, and each document still ends up with a named person against an exact version.
+ */
+export function documentsCovered(build: Build, state: BuildState, signOffId: string): Artefact[] {
+  const item = build.signOffs.find((s) => s.id === signOffId);
+  if (!item) return [];
+  return documentsInUse(build, state).filter((a) => {
+    if (!needsApproval(a) || state.artefacts[a.id].status === "missing") return false;
+    const owner = build.signOffs.find((s) => sameParty(s.party, a.signsOff)) ?? build.signOffs[0];
+    return owner.id === item.id;
+  });
 }
 
 /** Issues appear once the document they come from has been read. */
@@ -120,17 +134,6 @@ export function partApprovalBlock(build: Build, state: BuildState, partId: strin
     if (left) return `Match the last ${left === 1 ? "field" : `${left} fields`} first`;
   }
   return null;
-}
-
-/** Source documents are approved in the Approve step, once the product built from them has passed its tests. */
-export function documentApprovalsDue(build: Build, state: BuildState): boolean {
-  return (
-    !missingDocuments(build, state).length &&
-    !openIssues(build, state).length &&
-    !unsettledConcepts(build, state).length &&
-    !draftedParts(build, state).length &&
-    testStatus(state) === "passed"
-  );
 }
 
 export function buildStepsDone(build: Build, state: BuildState): Set<BuildStep> {
@@ -176,8 +179,6 @@ export function buildReadiness(build: Build, state: BuildState): string | null {
   if (concepts) return `${plural(concepts, "concept")} still to confirm`;
   const parts = draftedParts(build, state).length;
   if (parts) return `${plural(parts, "part")} of the definition not approved yet`;
-  const unsigned = unsignedDocuments(build, state).length;
-  if (unsigned) return `${plural(unsigned, "document")} not approved yet`;
   const tests = testStatus(state);
   return tests === "passed" ? null : TESTS_FIRST[tests];
 }

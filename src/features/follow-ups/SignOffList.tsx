@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Check, Mail } from "lucide-react";
 import { Button } from "@/components/Button";
 import { GatedButton } from "@/components/Parts";
@@ -19,12 +20,15 @@ export function SignOffList({
   state,
   blockFor,
   onApprove,
+  detail,
 }: {
   workId: string;
   items: SignOff[];
   state: WorkState;
   blockFor: (id: string) => string | null;
   onApprove: (id: string) => void;
+  /** Anything more to show under one approval, such as the documents it covers. */
+  detail?: (id: string) => ReactNode;
 }) {
   const showToast = useToast();
   const { all, ask, record, dialogs } = useFollowUp();
@@ -66,6 +70,7 @@ export function SignOffList({
               ) : (
                 <GatedButton size="sm" variant="secondary" reason={block ?? "Not yet"}>Record approval</GatedButton>
               )}
+              {detail?.(item.id)}
             </li>
           );
         })}
