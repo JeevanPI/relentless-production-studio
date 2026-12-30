@@ -145,6 +145,38 @@ export function outcomeOf(build: Build, a: Answers): Outcome {
   };
 }
 
+/** What the answers put on the broker's documents. */
+export interface Filled {
+  customer: string;
+  exposure: string;
+  limit: string;
+  excess: string;
+  premium: number;
+  starts: string;
+  reasons: string[];
+}
+
+export function filledFrom(build: Build, a: Answers): Filled {
+  const { premium, rules } = outcomeOf(build, a);
+  const size = Number(a["Q-EXP-02"] ?? 0).toLocaleString("en-GB");
+  return {
+    customer: a["Q-BUS-01"] ?? "",
+    exposure: build.line === "Haulage Motor Fleet" ? size : `£${size}`,
+    limit: (a.limit ?? "").replace("m", ",000,000"),
+    excess: a.excess ?? "",
+    premium,
+    starts: a["Q-COV-01"] || inputDate(new Date().toISOString()),
+    reasons: rules.map((r) => r.when),
+  };
+}
+
+const SENT = { quote: "A price is offered", refer: "An underwriter is reviewing it", bound: "The policy is bound" };
+
+/** The documents the draft sends the broker at this point. Nothing is sent when a case is declined. */
+export function documentsSent(build: Build, at: Outcome["result"] | "bound"): string[] {
+  return at === "decline" ? [] : rowsOf(build, "documents").filter((r) => r[1] === SENT[at]).map((r) => r[0]);
+}
+
 const EXAMPLES: Answers = {
   "Q-BUS-01": "Harbour Trading Ltd",
   "Q-BUS-02": "01234567",

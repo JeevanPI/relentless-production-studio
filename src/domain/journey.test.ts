@@ -3,7 +3,8 @@ import { BUILDS } from "@/data/builds";
 import { makeBuild } from "@/data/buildTemplate";
 import type { InsuranceClass, TradingRoute } from "@/data/types";
 import { CLASS_RULES } from "@/data/definitionContent";
-import { exampleAnswer, formPages, outcomeOf } from "@/domain/journey";
+import { documentHtml } from "@/features/products/documents";
+import { documentsSent, exampleAnswer, filledFrom, formPages, outcomeOf } from "@/domain/journey";
 import { daysAgo, inputDate } from "@/lib/dates";
 
 const make = (line: InsuranceClass = "Cyber", trading: TradingRoute = "referrals") =>
@@ -78,5 +79,19 @@ describe("the preview as a broker", () => {
     expect(price({})).toBe(250);
     expect(price({ "Q-BUS-04": "Low-risk trade" })).toBe(250);
     expect(price({ limit: "£2m", optional: "1" })).toBeCloseTo(370);
+  });
+
+  it("shows the documents the draft sends at each point, filled in from the answers", () => {
+    const b = make();
+    expect(documentsSent(b, "quote")).toEqual(["Quote summary"]);
+    expect(documentsSent(b, "refer")).toEqual(["Referred quote"]);
+    expect(documentsSent(b, "bound")).toEqual(["Policy schedule", "Policy wording"]);
+    expect(documentsSent(b, "decline")).toEqual([]);
+    const answers = { ...filled(b), "Q-BUS-01": "Smith & <Sons>", "Q-BUS-04": "Medium-risk trade", limit: "£2m", excess: "£1,000", "Q-COV-01": "2027-02-01" };
+    const schedule = documentHtml("Policy schedule", { ...b, version: 1 }, filledFrom(b, answers));
+    // 250 x 1.3 x 0.95 = 308.75, plus 12% tax of 37.05.
+    for (const text of ["Smith &amp; &lt;Sons&gt;", "£2,000,000", "£1,000 for each claim", "£308.75", "£37.05", "£345.80", "1 Feb 2027"]) expect(schedule).toContain(text);
+    const referred = documentHtml("Referred quote", { ...b, version: 1 }, filledFrom(b, { ...answers, "Q-CLM-01": "2 or more" }));
+    expect(referred).toContain("2 or more claims in 5 years");
   });
 });

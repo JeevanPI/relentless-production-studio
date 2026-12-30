@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 64 unit tests, type check, lint and build all pass.
+- **Checks:** 65 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -69,7 +69,9 @@ Update it with every piece of work: add to the log, and move anything settled ou
 
 **Preview as a broker** (was "Try the broker journey")
 - Asks every question in the draft, page by page, and applies the draft's own rules and prices. Before, it was five fixed questions.
-- Names the rules behind a decline or referral. Example answers can fill a page.
+- Names the rules behind a decline or referral. Example answers can fill one page or every page.
+- Buttons at the top jump to any page. The result opens once every question is answered.
+- The result shows the documents the broker would receive, filled in from the answers.
 - The territory question now offers US or Canada. The rule that declines them had no answer to act on.
 
 **One approval per person**
