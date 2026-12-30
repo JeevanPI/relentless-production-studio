@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowRight, Check, CircleCheck, Copy, Pencil, Plus, Quote, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, Copy, Pencil, Plus, Quote, Trash2, Undo2, X } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, IconButton } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -26,7 +26,9 @@ import {
   deleteSource,
   editSource,
   applySource,
+  canUndoSource,
   linkSource,
+  undoSource,
   updateFinding,
   useStudio,
 } from "@/store/studio";
@@ -189,6 +191,7 @@ function Review({ source, build }: { source: Source; build?: Build }) {
   const navigate = useNavigate();
   const [lit, setLit] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [undoing, setUndoing] = useState(false);
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const filed = source.status === "filed";
   const media = recordingFor(source.id);
@@ -221,6 +224,9 @@ function Review({ source, build }: { source: Source; build?: Build }) {
         <p className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-tint-green px-4 py-3 text-body text-green-text">
           <CircleCheck className="size-5 shrink-0" aria-hidden />
           <span className="flex-1">{plural(kept, "item")} used on {build.name}. Nothing to retype.</span>
+          {canUndoSource(studio, source) ? (
+            <Button variant="secondary" leadingIcon={<Undo2 aria-hidden />} onClick={() => setUndoing(true)}>Undo</Button>
+          ) : null}
           <Button asChild>
             <Link to={buildPath(build.id)}>Carry on with the product <ArrowRight aria-hidden /></Link>
           </Button>
@@ -247,6 +253,36 @@ function Review({ source, build }: { source: Source; build?: Build }) {
           </div>
         ) : null}
       </Section>
+
+      {build ? (
+        <Modal
+          open={undoing}
+          onClose={() => setUndoing(false)}
+          title="Undo using this?"
+          description={`What it added is taken off ${build.name}. You can then check the items again, or delete it.`}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setUndoing(false)}>Keep it</Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setUndoing(false);
+                  if (undoSource(source.id)) showToast(`Taken off ${build.name}`);
+                }}
+              >
+                Undo
+              </Button>
+            </>
+          }
+        >
+          <ul className="flex list-disc flex-col gap-1.5 pl-5 text-callout text-label-secondary">
+            <li>Gaps and concepts it settled go back to how they were. Any you've decided again since are left alone.</li>
+            <li>Questions and actions it added are removed, unless you've already asked someone or finished them.</li>
+            <li>Parts of the draft it changed need your approval again.</li>
+            <li>If this version has been tested or approved, that has to be done again.</li>
+          </ul>
+        </Modal>
+      ) : null}
 
       {filed && source.changeId ? (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-tint-green px-4 py-3 text-body text-green-text">

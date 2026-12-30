@@ -80,6 +80,84 @@ describe("using a source", () => {
     expect(from("part", "mi")).toEqual(["int-pi"]);
   });
 
+  describe("undoing it", () => {
+    const pi = () => store.getStudio().builds["pi-tech"];
+    const take = (notes: string) => {
+      const { id } = store.addSource({ type: "interview", title: notes.slice(0, 12), with: P.underwriter, buildId: "pi-tech", at: new Date().toISOString() }, { method: "notes", notes });
+      store.acceptAllFindings(id!);
+      expect(store.applySource(id!)).toBe(true);
+      return id!;
+    };
+    const ALL = "Always decline US customers\nWe need run-off cover\nWants a referral report each month\nQuestion: how long does it last\nAction: ask for the claims figures";
+
+    it("puts the product back, and returns the items to be checked", () => {
+      const before = pi();
+      const actions = store.getStudio().actions;
+      const id = take(ALL);
+      expect(pi().issues.us.status).toBe("settled");
+      expect(pi().questions.length).toBe(before.questions.length + 1);
+      expect(store.getStudio().actions.length).toBe(actions.length + 1);
+      expect(store.undoSource(id)).toBe(true);
+      const after = pi();
+      expect(after.issues).toEqual(before.issues);
+      expect(after.concepts).toEqual(before.concepts);
+      expect(after.questions).toEqual(before.questions);
+      expect(after.artefacts).toEqual(before.artefacts);
+      expect(store.getStudio().actions).toEqual(actions);
+      expect(after.parts.mi).toMatchObject({ status: "drafted" });
+      expect(after.parts.mi.history.at(-1)!.note).toMatch(/^Took out/);
+      expect(get(id)).toMatchObject({ status: "review" });
+      expect(store.undoSource(id)).toBe(false);
+      expect(store.applySource(id)).toBe(true); // can be used again
+    });
+
+    it("works for a source used before Undo existed", () => {
+      const before = pi();
+      const id = take(ALL);
+      store.editSource(id, { use: undefined } as never);
+      expect(store.undoSource(id)).toBe(true);
+      expect(pi().issues).toEqual(before.issues);
+      expect(pi().concepts).toEqual(before.concepts);
+      expect(pi().questions).toEqual(before.questions);
+      expect(pi().artefacts.interview.status).toBe("missing");
+    });
+
+    it("leaves alone what was decided or asked since", () => {
+      const id = take(ALL);
+      store.settleIssue("pi-tech", "us", "own", "Refer them instead");
+      const q = pi().questions.at(-1)!;
+      store.answerQuestion("pi-tech", q.id, "Six years");
+      store.undoSource(id);
+      expect(pi().issues.us.decision).toBe("Refer them instead");
+      expect(pi().questions.find((x) => x.id === q.id)?.answer).toBe("Six years");
+      store.applySource(id);
+      expect(pi().questions.filter((x) => x.text === q.text)).toHaveLength(1);
+    });
+
+    it("gives the same result whichever of two sources is undone first", () => {
+      const before = pi();
+      for (const flip of [false, true]) {
+        const ids = [take("Always decline US customers"), take("Never quote for US clients based there")];
+        expect(pi().issues.us.decision).toMatch(/US/);
+        for (const id of flip ? ids.reverse() : ids) store.undoSource(id);
+        expect(pi().issues).toEqual(before.issues);
+        expect(pi().artefacts.interview).toEqual(before.artefacts.interview);
+      }
+    });
+
+    it("makes a new version once tested, and isn't offered on a live product", () => {
+      const id = take("Always decline US customers");
+      store.runBuildTests("pi-tech");
+      const { version } = pi();
+      store.undoSource(id);
+      expect(pi().version).toBe(version + 1);
+      const studio = store.getStudio();
+      const live = { ...studio, builds: { ...studio.builds, "mlp-startups": { ...studio.builds["mlp-startups"], liveAt: "2026-01-01" } } };
+      expect(store.canUndoSource(studio, get("int-startups"))).toBe(true);
+      expect(store.canUndoSource(live, get("int-startups"))).toBe(false);
+    });
+  });
+
   it("discarded items are never used", () => {
     store.captureSource("int-pi", { method: "notes", notes: "Refer one contract above 40% of fee income\nMonthly report please" });
     const [first, second] = get("int-pi").findings;

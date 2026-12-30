@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 73 unit tests, type check, lint and build all pass.
+- **Checks:** 78 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -66,6 +66,8 @@ Update it with every piece of work: add to the log, and move anything settled ou
 - Only audio and video can be added as a recording or voice note. A Word file added as a voice note used to get a sample transcript,
   whose made-up items could then be used on the product.
 - The audio player is no longer cut off.
+- **Undo** takes what a source added back off the product, and the items can be checked again or the source deleted. Anything
+  decided since, and any question someone has already been asked, is left alone. Live products need a change instead.
 
 **Interviews are part of the product, not a separate flow**
 - The interview page shows the product's own six steps, with Collect open, instead of three steps of its own. So do emails and notes.

@@ -21,6 +21,9 @@ import type {
   StudioState,
   Variant,
   WorkState,
+  SourceUse,
+  IssueState,
+  ArtefactState,
 } from "@/data/types";
 import {
   buildSignOffBlock,
@@ -925,6 +928,7 @@ export function applySource(sourceId: string): boolean {
   if (!build) return false;
   const kept = acceptedFindings(source);
   const partNotes: Record<string, string[]> = {};
+  const was = state;
 
   for (const f of kept) {
     if (f.target.type === "issue") {
@@ -942,8 +946,10 @@ export function applySource(sourceId: string): boolean {
     } else if (f.target.type === "part") {
       (partNotes[f.target.id] ??= []).push(f.text);
     } else if (f.kind === "action") {
-      set({ ...state, actions: [...state.actions, { id: uid(), text: f.text, owner: f.target.party, buildId, at: now() }] });
-    } else {
+      // Already there when it was used before, undone, and kept because someone had been asked.
+      if (!state.actions.some((a) => a.buildId === buildId && a.text === f.text))
+        set({ ...state, actions: [...state.actions, { id: uid(), text: f.text, owner: f.target.party, buildId, at: now() }] });
+    } else if (!state.builds[buildId].questions.some((q) => q.text === f.text)) {
       addQuestion(buildId, f.target.party, f.text);
     }
   }
@@ -995,7 +1001,120 @@ export function applySource(sourceId: string): boolean {
       ],
     ];
   });
-  return updateSource(sourceId, (i) => ({ ...i, status: "filed", filedAt: now() }));
+  const use = whatChanged(was, state, source, buildId);
+  return updateSource(sourceId, (i) => ({ ...i, status: "filed", filedAt: now(), use }));
+}
+
+function whatChanged(was: StudioState, is: StudioState, source: Source, buildId: string): SourceUse {
+  const [a, b] = [was.builds[buildId], is.builds[buildId]];
+  const targets = acceptedFindings(source).map((f) => f.target);
+  const ids = (type: "issue" | "concept") => targets.flatMap((t) => (t.type === type ? [t.id] : []));
+  const added = (before: { id: string }[], after: { id: string }[]) => after.filter((x) => !before.some((y) => y.id === x.id)).map((x) => x.id);
+  return {
+    issues: Object.fromEntries(ids("issue").map((id) => [id, { before: a.issues[id], after: b.issues[id] }])),
+    concepts: Object.fromEntries(ids("concept").map((id) => [id, { before: a.concepts[id], after: b.concepts[id] }])),
+    interview: a.artefacts.interview !== b.artefacts.interview ? { before: a.artefacts.interview, after: b.artefacts.interview } : undefined,
+    questions: added(a.questions, b.questions),
+    actions: added(was.actions, is.actions),
+  };
+}
+
+/** The same record for a source used before these were kept, worked out from its items. */
+function guessUse(source: Source, buildId: string): SourceUse {
+  const s = state.builds[buildId];
+  const use: SourceUse = { issues: {}, concepts: {}, questions: [], actions: [] };
+  for (const f of acceptedFindings(source)) {
+    const t = f.target;
+    if (t.type === "issue") {
+      const issue = s.issues[t.id];
+      if (issue?.how === "answered" && issue.decision === f.text) use.issues[t.id] = { after: issue };
+    } else if (t.type === "concept") use.concepts[t.id] = { after: s.concepts[t.id] };
+    else if (t.type === "person" && f.kind === "action") use.actions.push(...state.actions.filter((a) => a.buildId === buildId && a.text === f.text).map((a) => a.id));
+    else if (t.type === "person") use.questions.push(...s.questions.filter((q) => q.text === f.text).map((q) => q.id));
+  }
+  const interview = s.artefacts.interview;
+  if (source.type === "interview" && interview?.note?.endsWith(`from "${source.title}"`))
+    use.interview = { before: { completeness: 0, status: "missing", version: 0, missing: [] }, after: interview };
+  return use;
+}
+
+const sameIssue = (a?: IssueState, b?: IssueState) => a?.status === b?.status && a?.decision === b?.decision && a?.at === b?.at;
+/** Approving it doesn't make it a different interview. */
+const sameInterview = (a?: ArtefactState, b?: ArtefactState) => a?.version === b?.version && a?.note === b?.note;
+
+/** Only something used on a product that isn't live yet. A live product is altered by raising a change. */
+export const canUndoSource = (s: StudioState, source: Source) =>
+  source.status === "filed" && !source.changeId && Boolean(source.buildId && s.builds[source.buildId] && !s.builds[source.buildId].liveAt);
+
+/**
+ * Takes what a source added back off the product, and returns it to be checked again. Anything decided
+ * since is left alone, and so is a question or action that someone has already been asked about.
+ */
+export function undoSource(sourceId: string): boolean {
+  const source = state.sources.find((i) => i.id === sourceId);
+  if (!source || !canUndoSource(state, source)) return false;
+  const buildId = source.buildId!;
+  const use = source.use ?? guessUse(source, buildId);
+  const partIds = [...new Set(acceptedFindings(source).flatMap((f) => (f.target.type === "part" ? [f.target.id] : [])))];
+
+  const done = updateBuild(buildId, (s, b) => {
+    const issues = { ...s.issues };
+    for (const [id, { before, after }] of Object.entries(use.issues)) {
+      if (!sameIssue(s.issues[id], after)) continue;
+      if (before) issues[id] = before;
+      else delete issues[id];
+    }
+    const concepts = { ...s.concepts };
+    for (const [id, { before, after }] of Object.entries(use.concepts)) {
+      if (s.concepts[id] !== after) continue;
+      if (before) concepts[id] = before;
+      else delete concepts[id];
+    }
+    const interview = use.interview && sameInterview(s.artefacts.interview, use.interview.after) ? use.interview.before : undefined;
+    const targets = partIds.filter((id) => s.parts[id]);
+    const altered = targets.length || interview || Object.keys(use.issues).length || Object.keys(use.concepts).length;
+    const [next, cleared] = altered ? touch(s) : [s, [] as NewEvent[]];
+    const parts = { ...next.parts };
+    for (const id of targets)
+      parts[id] = { status: "drafted", history: [...parts[id].history, { version: next.version, at: now(), note: `Took out what came from "${source.title}"` }] };
+    const titles = targets.map((id) => b.parts.find((p) => p.id === id)!.title);
+    return [
+      {
+        ...next,
+        issues,
+        concepts,
+        parts,
+        questions: next.questions.filter((q) => !use.questions.includes(q.id) || q.askedAt || q.answeredAt),
+        artefacts: interview ? { ...next.artefacts, interview } : next.artefacts,
+      },
+      [
+        me("decision", `Undid using "${source.title}"`),
+        ...(titles.length ? [{ kind: "rebuild" as const, agent: "builder" as const, text: `Took what came from "${source.title}" out of ${titles.join(" and ")}`, read: [source.title], changed: titles }] : []),
+        ...cleared,
+      ],
+    ];
+  });
+  if (!done) return false;
+
+  set({
+    ...state,
+    actions: state.actions.filter((a) => !use.actions.includes(a.id) || a.askedAt || a.doneAt),
+    sources: state.sources.map((o) =>
+      o.id === sourceId ? { ...o, status: "review", filedAt: undefined, use: undefined } : o.buildId === buildId && o.use && (o.filedAt ?? "") >= (source.filedAt ?? "") ? { ...o, use: skipOver(o.use, use) } : o,
+    ),
+  });
+  return true;
+}
+
+/** A later source must not bring back what this one had set, if it's undone too. */
+function skipOver(later: SourceUse, undone: SourceUse): SourceUse {
+  const issues = { ...later.issues };
+  for (const [id, u] of Object.entries(undone.issues)) if (issues[id] && sameIssue(issues[id].before, u.after)) issues[id] = { ...issues[id], before: u.before };
+  const concepts = { ...later.concepts };
+  for (const [id, u] of Object.entries(undone.concepts)) if (concepts[id] && concepts[id].before === u.after) concepts[id] = { ...concepts[id], before: u.before };
+  const interview =
+    later.interview && undone.interview && sameInterview(later.interview.before, undone.interview.after) ? { ...later.interview, before: undone.interview.before } : later.interview;
+  return { ...later, issues, concepts, interview };
 }
 
 export function completeAction(id: string) {

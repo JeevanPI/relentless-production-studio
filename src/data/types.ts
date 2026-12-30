@@ -463,6 +463,15 @@ export interface GuideQuestion {
   covered?: boolean;
 }
 
+/** What using a source changed on its product, so it can be undone. `before` is missing if nothing was there. */
+export interface SourceUse {
+  issues: Record<string, { before?: IssueState; after?: IssueState }>;
+  concepts: Record<string, { before?: ConceptVerdict; after?: ConceptVerdict }>;
+  interview?: { before: ArtefactState; after: ArtefactState };
+  questions: string[];
+  actions: string[];
+}
+
 export interface Source {
   id: string;
   type: SourceType;
@@ -484,6 +493,7 @@ export interface Source {
   summary: string[];
   findings: SourceFinding[];
   filedAt?: string;
+  use?: SourceUse;
   /** Set when it started a change instead of going on a product. */
   changeId?: string;
 }
