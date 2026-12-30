@@ -38,7 +38,10 @@ import {
 } from "@/domain/rules";
 import {
   acceptedFindings,
+  askAbout,
+  conflictOf,
   coverGuide,
+  recheck,
   isRecording,
   draftGuide,
   emailLines,
@@ -818,7 +821,7 @@ export function linkSource(id: string, buildId: string) {
   return updateSource(id, (i) => ({
     ...i,
     buildId,
-    findings: i.findings.map((f) => ({ ...f, target: suggestTarget(f.text, f.kind, i.with, build, state.builds[buildId]) })),
+    findings: i.findings.map((f) => recheck({ ...f, target: suggestTarget(f.text, f.kind, i.with, build, state.builds[buildId]) }, build, state.builds[buildId])),
   }));
 }
 
@@ -905,30 +908,66 @@ export function captureSource(id: string, input: Capture): string | null {
 }
 
 export function updateFinding(sourceId: string, findingId: string, patch: Partial<SourceFinding>) {
-  return updateSource(sourceId, (i) => ({
-    ...i,
-    findings: i.findings.map((f) => (f.id === findingId ? { ...f, ...patch } : f)),
-  }));
+  return updateSource(sourceId, (i) => {
+    const build = allBuilds(state).find((b) => b.id === i.buildId);
+    const check = (f: SourceFinding) => (patch.text === undefined ? f : recheck(f, build, build && state.builds[build.id]));
+    return { ...i, findings: i.findings.map((f) => (f.id === findingId ? check({ ...f, ...patch }) : f)) };
+  });
 }
 
 export function addFinding(sourceId: string, finding: Omit<SourceFinding, "id">) {
-  return updateSource(sourceId, (i) => ({ ...i, findings: [...i.findings, { ...finding, id: uid() }] }));
+  return updateSource(sourceId, (i) => {
+    const build = allBuilds(state).find((b) => b.id === i.buildId);
+    return { ...i, findings: [...i.findings, recheck({ ...finding, id: uid() }, build, build && state.builds[build.id])] };
+  });
 }
 
+/** Keeps everything still open, except what doesn't match a document: that needs a decision of its own. */
 export function acceptAllFindings(sourceId: string) {
+  return updateSource(sourceId, (i) => {
+    const build = allBuilds(state).find((b) => b.id === i.buildId);
+    return {
+      ...i,
+      findings: i.findings.map((f) => (f.status === "open" && !conflictOf(f, build, build && state.builds[build.id]) ? { ...f, status: "accepted" } : f)),
+    };
+  });
+}
+
+/** Turns an item that doesn't match a document into a question for whoever can settle it. */
+export function askAboutFinding(sourceId: string, findingId: string) {
+  return updateSource(sourceId, (i) => {
+    const build = allBuilds(state).find((b) => b.id === i.buildId);
+    return {
+      ...i,
+      findings: i.findings.map((f) => {
+        const conflict = f.id === findingId && !f.asked ? conflictOf(f, build, build && state.builds[build.id]) : undefined;
+        const line = i.transcript.find((l) => l.id === f.lineId);
+        const speaker = line && i.speakers[line.speaker];
+        return conflict ? askAbout(f, conflict, speaker && !/^Speaker \d+$/.test(speaker) ? speaker : partyName(i.with)) : f;
+      }),
+    };
+  });
+}
+
+/** Puts an item back to be decided again, as it was before it became a question. */
+export function reopenFinding(sourceId: string, findingId: string) {
   return updateSource(sourceId, (i) => ({
     ...i,
-    findings: i.findings.map((f) => (f.status === "open" ? { ...f, status: "accepted" } : f)),
+    findings: i.findings.map((f) => {
+      if (f.id !== findingId) return f;
+      const { asked, ...rest } = f;
+      return { ...rest, ...(asked && { kind: asked.kind, text: asked.text, target: asked.target }), status: "open" };
+    }),
   }));
 }
 
 /** Puts every item the TPM kept where it belongs on the product. Nothing is copied by hand. */
 export function applySource(sourceId: string): boolean {
   const source = state.sources.find((i) => i.id === sourceId);
-  if (!source || source.status !== "review" || fileBlock(source)) return false;
+  if (!source || source.status !== "review") return false;
   const buildId = source.buildId!;
   const build = allBuilds(state).find((b) => b.id === buildId);
-  if (!build) return false;
+  if (!build || fileBlock(source, build, state.builds[buildId])) return false;
   const kept = acceptedFindings(source);
   const partNotes: Record<string, string[]> = {};
   const was = state;

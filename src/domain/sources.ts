@@ -1,6 +1,7 @@
 import type {
   Build,
   BuildState,
+  FindingConflict,
   FindingTarget,
   GuideQuestion,
   Source,
@@ -10,6 +11,7 @@ import type {
   TranscriptLine,
 } from "@/data/types";
 import { P, partyName } from "@/data/people";
+import { findConflict } from "@/domain/conflicts";
 import { openIssues, unsettledConcepts } from "@/domain/rules";
 import { buildPath } from "@/domain/studio";
 
@@ -198,7 +200,17 @@ export function extractFindings(
       ...extra,
     });
   };
-  for (const line of source.lines) for (const s of sentences(line.text)) consider(s, { lineId: line.id });
+  const clashes = (text: string, context?: string) => (build && state && isAnswer(text) ? findConflict(text, build, state, context) : undefined);
+  source.lines.forEach((line, i) => {
+    const before = source.lines[i - 1];
+    const question = before && before.speaker !== line.speaker ? sentences(before.text).filter((s) => s.endsWith("?")).pop() : undefined;
+    sentences(line.text).forEach((s, n) => {
+      const answers = n === 0 && question && !clashes(s) ? clashes(s, question) : undefined;
+      // "Up to £10m" only makes sense with the question, so what it's about is put in front.
+      if (answers) consider(`${answers.topic}: ${s.charAt(0).toLowerCase()}${s.slice(1)}`, { lineId: line.id }, "requirement");
+      else consider(s, { lineId: line.id }, clashes(s) ? "requirement" : undefined);
+    });
+  });
   // The TPM wrote each note down on purpose, so every one is kept.
   for (const row of source.notes.split("\n")) {
     const note = row.replace(/^[\s\-*•]+/, "").trim();
@@ -311,6 +323,31 @@ export function draftGuide(who: Party, build?: Build, state?: BuildState): Guide
   ].map((q) => ({ id: uid(), ...q }));
 }
 
+/** What an item doesn't match in the product's documents. Worked out afresh, so a new document or an edit counts. */
+export function conflictOf(f: SourceFinding, build?: Build, state?: BuildState): FindingConflict | undefined {
+  if (f.asked) return f.asked.conflict;
+  if (!build || !state || f.kind === "question" || f.kind === "action") return undefined;
+  return findConflict(f.text, build, state);
+}
+
+/** Something kept that turns out not to match a document has to be decided again. */
+export const recheck = (f: SourceFinding, build?: Build, state?: BuildState): SourceFinding =>
+  f.status === "accepted" && !f.asked && conflictOf(f, build, state) ? { ...f, status: "open" } : f;
+
+/** The item as a question for whoever can say which is right. */
+export function askAbout(f: SourceFinding, conflict: FindingConflict, who: string): SourceFinding {
+  const { kind, text, target } = f;
+  const said = text.replace(/\.$/, "");
+  return {
+    ...f,
+    kind: "question",
+    text: `${conflict.source} says "${conflict.says.replace(/\.$/, "")}", but ${who} said "${said}". Which is right?`,
+    target: { type: "person", party: conflict.ask },
+    status: "accepted",
+    asked: { kind, text, target, conflict },
+  };
+}
+
 export const acceptedFindings = (i: Source) => i.findings.filter((f) => f.status === "accepted");
 export const openFindingsIn = (i: Source) => i.findings.filter((f) => f.status === "open");
 
@@ -341,10 +378,12 @@ export function placeOf(finding: SourceFinding, build: Build): { label: string; 
   return point ? { label: point, to: buildPath(build.id, "check") } : null;
 }
 
-export function fileBlock(i: Source): string | null {
+export function fileBlock(i: Source, build?: Build, state?: BuildState): string | null {
   if (!i.buildId) return "Choose which product this is for";
   const open = openFindingsIn(i).length;
   if (open) return `${open} ${open === 1 ? "item" : "items"} still to check`;
+  const over = acceptedFindings(i).filter((f) => !f.asked && conflictOf(f, build, state)?.final).length;
+  if (over) return `${over} kept ${over === 1 ? "item goes" : "items go"} against the insurer's authority`;
   return acceptedFindings(i).length ? null : "Keep at least one item";
 }
 

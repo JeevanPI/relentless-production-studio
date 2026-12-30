@@ -15,6 +15,8 @@ const SAMPLE: [string, number, string][] = [
   ["s2", 590, "If one contract is more than 40% of their fee income, refer it. That threshold has served us well."],
   ["s1", 905, "Are there customers we should never quote for?"],
   ["s2", 912, "Decline any clients based in the US or Canada. The authority won't allow it."],
+  ["s1", 1420, "How high can the limit go?"],
+  ["s2", 1426, "Up to £10m. We'd like to compete for bigger firms."],
   ["s1", 1890, "Do you need cover to carry on when a firm closes?"],
   ["s2", 1901, "Yes, it needs run-off cover. I'm not sure how long, I need to check with the insurer."],
   ["s1", 2210, "And if a contractor is very small?"],

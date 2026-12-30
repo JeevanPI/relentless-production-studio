@@ -449,6 +449,17 @@ export type FindingTarget =
   | { type: "concept"; id: string }
   | { type: "person"; party: Party };
 
+/** Where something said doesn't match what a document says. */
+export interface FindingConflict {
+  topic: string;
+  source: string;
+  says: string;
+  /** Who can say which is right. */
+  ask: Party;
+  /** The document wins, such as the insurer's authority. The TPM can only ask about it. */
+  final: boolean;
+}
+
 export interface SourceFinding {
   id: string;
   kind: SourceFindingKind;
@@ -460,6 +471,8 @@ export interface SourceFinding {
   target: FindingTarget;
   status: "open" | "accepted" | "discarded";
   edited?: boolean;
+  /** Turned into a question because it didn't match a document. Holds what it was before. */
+  asked?: { kind: SourceFindingKind; text: string; target: FindingTarget; conflict: FindingConflict };
 }
 
 export interface GuideQuestion {

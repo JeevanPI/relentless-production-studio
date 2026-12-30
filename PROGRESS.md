@@ -11,7 +11,7 @@ Update it with every piece of work: add to the log, and move anything settled ou
   sent or connected.
 - **User stories:** 48 of 54 on screen, 4 partly, 2 changed by the client. See
   [story coverage](docs/STORY_COVERAGE.md).
-- **Checks:** 82 unit tests, type check, lint and build all pass.
+- **Checks:** 89 unit tests, type check, lint and build all pass.
 - **Branch:** `product-studio-ui`. Not merged into `main`.
 
 ## Decisions
@@ -43,6 +43,8 @@ Update it with every piece of work: add to the log, and move anything settled ou
 
 ## Known limits of the demo
 
+- The check against documents uses simple rules on example contents, because Word, PDF and Excel files aren't read. It only runs while
+  a source is being checked: a document added later isn't compared with sources already used.
 - Speech-to-text isn't connected, so recordings show a sample transcript.
 - Libraries in the knowledge base can be read but not edited (PS-0.4).
 - Products that were live before Product Studio show a sample of their questions and rules, and say so. Products built in
@@ -61,6 +63,14 @@ Update it with every piece of work: add to the log, and move anything settled ou
 ## Log
 
 ### 30 December 2026
+
+**What was said is checked against the documents**
+- Limits, fee income and turnover caps, minimum premium, claims thresholds and loadings, and US or Canadian customers are compared with
+  the authority letter, the other documents and the TPM's own decisions. This covers interviews, emails, voice notes and notes.
+- Anything that doesn't match is listed first, next to what the document says. The TPM keeps the document, uses what was said, or asks
+  the person who can settle it. Nothing from the source is used until each one is decided, and "Keep all" leaves them out.
+- The insurer's authority can't be overruled, only asked about.
+- The sample call now has one mismatch, a £10m limit, to show this.
 
 **A clearer overview for live products**
 - Says first whether anything is wrong or in progress. Then what's in the product, how a case moves through it, how it's selling, and

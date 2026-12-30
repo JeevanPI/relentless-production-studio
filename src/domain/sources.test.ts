@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { P } from "@/data/people";
 import * as store from "@/store/studio";
+import { findConflict } from "@/domain/conflicts";
 import { coverGuide, draftGuide, emailLines, parseEmail, parseTranscript, placeOf, sortFile, usedFrom } from "@/domain/sources";
 import { allBuilds, followUps, inbox } from "@/domain/studio";
 
@@ -40,6 +41,8 @@ describe("using a source", () => {
     expect(i.findings.filter((f) => !f.fromNotes).every((f) => i.transcript.some((l) => l.id === f.lineId))).toBe(true);
     expect(store.applySource("int-pi")).toBe(false); // nothing checked yet
     store.acceptAllFindings("int-pi");
+    expect(store.applySource("int-pi")).toBe(false); // the limit doesn't match the authority letter
+    store.askAboutFinding("int-pi", get("int-pi").findings.find((f) => f.status === "open")!.id);
     expect(store.applySource("int-pi")).toBe(true);
     const pi = store.getStudio().builds["pi-tech"];
     expect(pi.issues.contract.status).toBe("settled");
@@ -177,6 +180,76 @@ describe("using a source", () => {
     store.acceptAllFindings("int-charity");
     expect(store.applySource("int-charity")).toBe(false);
     expect(inbox(store.getStudio()).some((x) => x.id === "int-charity-review")).toBe(true);
+  });
+});
+
+describe("what doesn't match the documents", () => {
+  const pi = () => ({ b: allBuilds(store.getStudio()).find((x) => x.id === "pi-tech")!, s: store.getStudio().builds["pi-tech"] });
+  const check = (text: string, context = "") => findConflict(text, pi().b, pi().s, context);
+
+  it("finds a figure or territory that differs", () => {
+    expect(check("Limits can go up to £10m")).toMatchObject({ source: "Authority letter", says: "Highest limit: £5m", final: true, ask: { role: "insurer" } });
+    expect(check("We only want limits up to £2 million")).toMatchObject({ final: false });
+    expect(check("Accept fee income up to £15m")).toMatchObject({ source: "Authority letter, section 3", final: true });
+    expect(check("We're happy to write US clients")).toMatchObject({ topic: "US and Canada" });
+    expect(check("Up to £10m", "How high can the limit go?")).toBeTruthy();
+  });
+  it("says nothing when it matches, is about something else, or no document covers it", () => {
+    for (const text of [
+      "The highest limit is £5m", "The limit is £5,000,000", "Never go above a £5m limit", "Refer limits above £2m", "Decline US clients",
+      "That limit has served us well", "The maximum fee income for contractors is £1m", "Up to £10m", "Refer 3 or more claims in 5 years",
+      "Refer if one contract is over 40% of fee income", "The excess is £10,000",
+    ]) expect(check(text), text).toBeUndefined();
+  });
+  it("follows a replaced document, and one that isn't there says nothing", () => {
+    store.replaceDocument("pi-tech", "authority", "v2.pdf");
+    expect(check("The highest limit is £5m")).toMatchObject({ says: "Highest limit: £3m" });
+    expect(check("The minimum premium is £300")).toBeUndefined();
+    store.addDocument("pi-tech", "rating", "workbook.xlsx");
+    expect(check("The minimum premium is £300")).toMatchObject({ source: "Rating workbook", final: false });
+    store.replaceDocument("pi-tech", "guidelines", "v2.pdf");
+    expect(check("Refer anyone with two claims in five years")).toMatchObject({ says: "Previous claims: Refer 1 or more in 5 years" });
+  });
+  it("compares with what the TPM decided", () => {
+    const id = store.createProduct({ name: "C", line: "Cyber", carrier: "AXA", trading: "referrals", brief: "x", variants: [] }, { guidelines: "g.pdf" });
+    const at = (text: string) => findConflict(text, allBuilds(store.getStudio()).find((x) => x.id === id)!, store.getStudio().builds[id]);
+    expect(at("Refer 3 or more claims in 5 years")).toBeUndefined();
+    store.settleIssue(id, "claims", "accepted", "Refer 2 or more claims in 5 years, as REF-07 does on other products.");
+    expect(at("Refer 3 or more claims in 5 years")?.source).toMatch(/^Your decision/);
+    expect(at("Refer more than one claim, so 2 claims, in 5 years")).toBeUndefined();
+    expect(at("Refer two claims in five years")).toBeUndefined();
+  });
+
+  const only = () => get("int-pi").findings[0];
+  it("has to be decided before anything is used, and can't overrule the authority", () => {
+    store.captureSource("int-pi", { method: "notes", notes: "Limits can go up to £10m\nWants a referral report each month" });
+    store.acceptAllFindings("int-pi");
+    expect(get("int-pi").findings.map((f) => f.status)).toEqual(["open", "accepted"]);
+    store.updateFinding("int-pi", only().id, { status: "accepted" });
+    expect(store.applySource("int-pi")).toBe(false);
+    store.updateFinding("int-pi", only().id, { status: "discarded" });
+    expect(store.applySource("int-pi")).toBe(true);
+  });
+  it("can be asked about, and put back", () => {
+    store.captureSource("int-pi", { method: "transcript", text: "Alex: How high can the limit go?\nPriya Nair: Up to £10m.", told: "x", notes: "" });
+    expect(only()).toMatchObject({ text: "Highest limit: up to £10m.", status: "open" });
+    const before = only();
+    store.askAboutFinding("int-pi", before.id);
+    expect(only().text).toBe('Authority letter says "Highest limit: £5m", but Priya Nair said "Highest limit: up to £10m". Which is right?');
+    store.reopenFinding("int-pi", before.id);
+    expect(only()).toEqual(before);
+    store.askAboutFinding("int-pi", before.id);
+    expect(store.applySource("int-pi")).toBe(true);
+    expect(pi().s.questions.at(-1)).toMatchObject({ to: { role: "insurer", carrier: "Zurich" } });
+  });
+  it("checks an item again when it's edited or picked by hand", () => {
+    store.captureSource("int-pi", { method: "notes", notes: "The highest limit is £5m" });
+    store.acceptAllFindings("int-pi");
+    expect(only().status).toBe("accepted");
+    store.updateFinding("int-pi", only().id, { text: "The highest limit is £8m" });
+    expect(only().status).toBe("open");
+    store.addFinding("int-pi", { kind: "requirement", text: "Limits up to £9m", status: "accepted", target: { type: "part", id: "rules" } });
+    expect(get("int-pi").findings.at(-1)!.status).toBe("open");
   });
 });
 

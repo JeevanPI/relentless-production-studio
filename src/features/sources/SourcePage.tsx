@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowRight, Check, CircleCheck, Copy, Pencil, Plus, Quote, Trash2, Undo2, X } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, CircleCheck, Copy, Pencil, Plus, Quote, Trash2, Undo2, X } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button, IconButton } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -13,7 +13,7 @@ import { useToast } from "@/components/toastContext";
 import { P, TPM_NAME, partyLabel, partyName } from "@/data/people";
 import { SOURCE_TYPES } from "@/data/sourceTypes";
 import type { Build, FindingTarget, Source, SourceFinding, SourceFindingKind, Party } from "@/data/types";
-import { acceptedFindings, clock, fileBlock, openFindingsIn, placeOf, suggestTarget } from "@/domain/sources";
+import { acceptedFindings, clock, conflictOf, fileBlock, placeOf, suggestTarget } from "@/domain/sources";
 import { buildSteps } from "@/domain/guide";
 import { openIssues, unsettledConcepts } from "@/domain/rules";
 import { allBuilds, buildPath, changePath } from "@/domain/studio";
@@ -26,6 +26,8 @@ import {
   deleteSource,
   editSource,
   applySource,
+  askAboutFinding,
+  reopenFinding,
   canUndoSource,
   linkSource,
   undoSource,
@@ -195,8 +197,10 @@ function Review({ source, build }: { source: Source; build?: Build }) {
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const filed = source.status === "filed";
   const media = recordingFor(source.id);
-  const open = openFindingsIn(source).length;
   const kept = acceptedFindings(source).length;
+  const conflicts = filed ? [] : source.findings.filter((f) => conflictOf(f, build, build && studio.builds[build.id]));
+  const plain = source.findings.filter((f) => !conflicts.includes(f));
+  const plainOpen = plain.filter((f) => f.status === "open").length;
   const unnamed = Object.entries(source.speakers).filter(([, name]) => /^Speaker \d+$/.test(name));
   const builds = allBuilds(studio).filter((b) => !studio.builds[b.id].liveAt);
   const covered = source.guide.filter((g) => g.covered).length;
@@ -323,13 +327,28 @@ function Review({ source, build }: { source: Source; build?: Build }) {
           hint={filed ? undefined : "Nothing is used until you keep it."}
           flush
           action={
-            open > 1 ? (
-              <Button size="sm" variant="secondary" onClick={() => acceptAllFindings(source.id)}>Keep all {open}</Button>
+            plainOpen > 1 ? (
+              <Button size="sm" variant="secondary" onClick={() => acceptAllFindings(source.id)}>{conflicts.length ? `Keep the other ${plainOpen}` : `Keep all ${plainOpen}`}</Button>
             ) : null
           }
         >
+          {conflicts.length ? (
+            <div className="border-b border-separator">
+              <div className="bg-tint-orange px-4 py-2 text-orange-text md:px-5">
+                <h3 className="flex items-center gap-2 text-callout font-semibold">
+                  <CircleAlert className="size-4 shrink-0" aria-hidden /> Doesn't match your documents ({conflicts.length})
+                </h3>
+                <p className="text-callout">Decide each of these before you use anything.</p>
+              </div>
+              <ul>
+                {conflicts.map((f) => (
+                  <FindingRow key={f.id} finding={f} source={source} build={build} locked={filed} onJump={jump} />
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {KINDS.map(({ kind, title }) => {
-            const items = source.findings.filter((f) => f.kind === kind);
+            const items = plain.filter((f) => f.kind === kind);
             return items.length ? (
               <div key={kind} className="border-b border-separator last:border-0">
                 <h3 className="bg-bg-elevated-2 px-4 py-2 text-callout font-semibold text-label md:px-5">{title} ({items.length})</h3>
@@ -347,7 +366,7 @@ function Review({ source, build }: { source: Source; build?: Build }) {
           {filed ? null : (
             <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-separator bg-bg-elevated px-4 py-3 md:px-5">
               <GatedButton
-                reason={fileBlock(source)}
+                reason={fileBlock(source, build, build && studio.builds[build.id])}
                 onClick={() => {
                   if (!build || !applySource(source.id)) return;
                   showToast(`${plural(kept, "item")} added to ${build.name}`);
@@ -463,6 +482,7 @@ function FindingRow({
         ]
       : [];
   const key = targetKey(f.target);
+  const conflict = locked ? undefined : conflictOf(f, build, state);
   const place = locked && build && f.status === "accepted" ? placeOf(f, build) : null;
   const set = (patch: Partial<SourceFinding>) => updateFinding(source.id, f.id, patch);
 
@@ -488,6 +508,13 @@ function FindingRow({
           )}
         </div>
       )}
+      {conflict ? (
+        <blockquote className="rounded-control border border-separator bg-bg-elevated-2 px-3 py-2">
+          <p className="text-footnote font-medium text-label-secondary">{conflict.source}</p>
+          <p className="text-body text-label">{conflict.says}</p>
+          {conflict.final ? <p className="mt-1 text-callout text-label-secondary">The insurer's authority always wins, so this can't be used unless {partyName(conflict.ask)} agrees.</p> : null}
+        </blockquote>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {line ? (
           <button
@@ -501,7 +528,7 @@ function FindingRow({
         ) : null}
         {f.fromNotes ? <Chip>From your notes</Chip> : null}
         {f.edited ? <Chip>Edited by you</Chip> : null}
-        {targets.length && !locked && f.status !== "discarded" ? (
+        {targets.length && !locked && !f.asked && f.status !== "discarded" && !(conflict?.final && f.status === "open") ? (
           <Select
             id={`target-${f.id}`}
             hideLabel
@@ -516,19 +543,25 @@ function FindingRow({
             options={targets.map((t) => ({ value: t.key, label: t.label }))}
           />
         ) : null}
-        <span className="ml-auto flex gap-1.5">
+        <span className="ml-auto flex flex-wrap justify-end gap-1.5">
           {locked ? (
             <span className="text-footnote text-label-secondary">
               {place ? <>Used in: <Link to={place.to} className="font-medium text-accent-text hover:underline">{place.label}</Link></> : f.status === "accepted" ? "Used" : "Not used"}
             </span>
+          ) : f.status === "open" && conflict ? (
+            <>
+              {conflict.final ? null : <Button size="sm" variant="ghost" onClick={() => set({ status: "accepted" })}>Use what was said</Button>}
+              <Button size="sm" variant="secondary" onClick={() => askAboutFinding(source.id, f.id)}>Ask {partyName(conflict.ask)}</Button>
+              <Button size="sm" variant="tinted" onClick={() => set({ status: "discarded" })}>Keep the document</Button>
+            </>
           ) : f.status === "open" ? (
             <>
               <Button size="sm" variant="ghost" onClick={() => set({ status: "discarded" })}>Discard</Button>
               <Button size="sm" variant="tinted" onClick={() => set({ status: "accepted" })}>Keep</Button>
             </>
           ) : (
-            <Button size="sm" variant="ghost" onClick={() => set({ status: "open" })}>
-              {f.status === "accepted" ? <><Check className="text-green-text" aria-hidden /> Kept. Undo</> : "Undo"}
+            <Button size="sm" variant="ghost" onClick={() => reopenFinding(source.id, f.id)}>
+              {f.status === "accepted" ? <><Check className="text-green-text" aria-hidden /> {f.asked ? "Question ready. Undo" : "Kept. Undo"}</> : conflict ? "Document kept. Undo" : "Undo"}
             </Button>
           )}
         </span>

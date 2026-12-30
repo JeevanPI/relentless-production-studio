@@ -9,7 +9,7 @@ agents read it, and the TPM checks what was found before it is used.
    each one is, and the TPM corrects it if needed.
 2. **Read.** Documents go to their place on the product and get a completeness score. Everything else is turned into
    requirements, decisions, questions and actions.
-3. **Check.** Each item links to the exact words it came from. The TPM keeps, edits or discards it.
+3. **Check.** Anything that doesn't match a document comes first and has to be decided. Each item links to the exact words it came from. The TPM keeps, edits or discards it.
 4. **Use.** One button files everything kept: gaps are settled, concepts confirmed, and questions become follow-ups.
    The TPM then goes straight back to the product.
 
