@@ -5,7 +5,7 @@ import { P, TPM_NAME } from "@/data/people";
 import { draftMessage } from "@/domain/messages";
 import { exampleAnswer, formPages, outcomeOf } from "@/domain/journey";
 import * as store from "@/store/studio";
-import { buildSignOffBlock, buildReadiness, currentBuildStep, documentsCovered, goLiveBlock, impactCounts, testStatus } from "@/domain/rules";
+import { buildSignOffBlock, buildReadiness, currentBuildStep, documentsCovered, goLiveBlock, impactCounts, testBlock, testStatus } from "@/domain/rules";
 import { addedClasses, allBuilds, allChanges, buildActions, checksFor, classOf, inbox, liveProducts, followUps, followUpsByPerson, matchClass, waitingOn } from "@/domain/studio";
 
 const build = (id: string) => ({ b: allBuilds(store.getStudio()).find((x) => x.id === id)!, s: store.getStudio().builds[id] });
@@ -53,8 +53,39 @@ describe("new products", () => {
     for (const p of build(id).b.parts) store.approvePart(id, p.id);
     expect(build(id).b.parts.every((p) => build(id).s.parts[p.id].status === "drafted")).toBe(true);
     store.addDocument(id, "rating", "workbook.xlsx");
-    store.approvePart(id, "rating");
-    expect(build(id).s.parts.rating.status).toBe("approved");
+    store.approvePart(id, "rating"); // drafted now, but the other documents are still missing
+    expect(build(id).s.parts.rating.status).toBe("drafted");
+  });
+
+  it("can't move on without each approval", () => {
+    const id = store.createProduct({ name: "Gates", line: "Cyber", carrier: "AXA", trading: "referrals", brief: "x".repeat(130), variants: [makeVariant("Standard", "referrals")] }, {});
+    const { b } = build(id);
+    const [first, ...others] = b.parts;
+    const tries = () => { store.approvePart(id, first.id); store.runBuildTests(id); };
+    const nothing = () => { tries(); expect(build(id).s.parts[first.id].status).toBe("drafted"); expect(build(id).s.runs).toEqual([]); };
+    nothing();
+    for (const a of b.artefacts) if (a.id !== "brief" && a.id !== "interview") store.addDocument(id, a.id, "a.pdf");
+    nothing();
+    store.markNotNeeded(id, "interview", true);
+    nothing();
+    for (const i of b.issues) store.settleIssue(id, i.id, "accepted", i.suggestion);
+    nothing();
+    for (const c of b.concepts) if (c.verdict === "to_confirm") store.setConcept(id, c.id, "not_needed");
+    tries();
+    expect(build(id).s.parts[first.id].status).toBe("approved");
+    expect(build(id).s.runs).toEqual([]);
+    for (const p of others) store.approvePart(id, p.id);
+    store.runBuildTests(id);
+    expect(build(id).s.runs).toHaveLength(1);
+    expect(store.signBuild(id, "tpm")).toBe(false); // one test still fails
+    store.reopenIssue(id, b.issues[0].id);
+    expect(testBlock(b, build(id).s)).toMatch(/still open/);
+  });
+
+  it("doesn't test a change to live products before its edits are approved", () => {
+    const runs = change("ch-105").s.runs.length;
+    expect(store.runChangeTests("ch-105")).toBe(false);
+    expect(change("ch-105").s.runs).toHaveLength(runs);
   });
 
   it("sends every case on a manually traded product to an underwriter, unless it's declined", () => {

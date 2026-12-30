@@ -147,7 +147,12 @@ describe("using a source", () => {
 
     it("makes a new version once tested, and isn't offered on a live product", () => {
       const id = take("Always decline US customers");
-      store.runBuildTests("pi-tech");
+      const b = allBuilds(store.getStudio()).find((x) => x.id === "pi-tech")!;
+      store.addDocument(b.id, "rating", "workbook.xlsx");
+      for (const i of b.issues) if (i.id !== "us") store.settleIssue(b.id, i.id, "accepted", i.suggestion);
+      for (const c of b.concepts) store.setConcept(b.id, c.id, "needed");
+      for (const p of b.parts) store.approvePart(b.id, p.id);
+      expect(store.runBuildTests(b.id)).toBe(true);
       const { version } = pi();
       store.undoSource(id);
       expect(pi().version).toBe(version + 1);

@@ -133,7 +133,9 @@ export function partApprovalBlock(build: Build, state: BuildState, partId: strin
     const left = unmappedFields(build, state).length;
     if (left) return `Match the last ${left === 1 ? "field" : `${left} fields`} first`;
   }
-  return null;
+  // Nothing is approved while what it's drafted from is still incomplete or undecided.
+  const open = informationBlock(build, state);
+  return open && `${open}. Finish that first`;
 }
 
 export function buildStepsDone(build: Build, state: BuildState): Set<BuildStep> {
@@ -170,15 +172,28 @@ const TESTS_FIRST: Record<Exclude<TestStatus, "passed">, string> = {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function buildReadiness(build: Build, state: BuildState): string | null {
-  const missing = missingDocuments(build, state).length;
-  if (missing) return `${plural(missing, "document")} still missing`;
+/** What Collect and Read and check still need. */
+function informationBlock(build: Build, state: BuildState): string | null {
+  const missing = missingDocuments(build, state);
+  if (missing.length === 1 && missing[0].id === "interview") return "The interview is still to do, or to skip";
+  if (missing.length) return `${plural(missing.length, "document")} still missing`;
   const issues = openIssues(build, state).length;
   if (issues) return `${plural(issues, "gap or clash", "gaps or clashes")} still open`;
   const concepts = unsettledConcepts(build, state).length;
-  if (concepts) return `${plural(concepts, "concept")} still to confirm`;
+  return concepts ? `${plural(concepts, "concept")} still to confirm` : null;
+}
+
+/** The agents only test what the TPM has approved. */
+export function testBlock(build: Build, state: BuildState): string | null {
+  const open = informationBlock(build, state);
+  if (open) return open;
   const parts = draftedParts(build, state).length;
-  if (parts) return `${plural(parts, "part")} of the definition not approved yet`;
+  return parts ? `${plural(parts, "part")} not approved yet` : null;
+}
+
+export function buildReadiness(build: Build, state: BuildState): string | null {
+  const notYet = testBlock(build, state);
+  if (notYet) return notYet;
   const tests = testStatus(state);
   return tests === "passed" ? null : TESTS_FIRST[tests];
 }

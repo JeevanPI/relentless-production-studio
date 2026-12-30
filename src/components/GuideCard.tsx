@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, CircleCheck, CircleDashed, Clock, Hand } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, CircleDashed, Clock, Hand, Lock } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
@@ -77,6 +77,9 @@ export function GuideCard({ guide }: { guide: Guide }) {
 export function StepFooter({ guide }: { guide: Guide }) {
   const { previous, next, status } = guide;
   if (guide.finished) return null;
+  // Collecting and checking overlap, so looking ahead from the first step is useful. After that, each step
+  // needs the one before it finished. The steps at the top can still be opened to look.
+  const left = guide.index > 0 && status !== "done" ? guide.tasks.find((t) => !t.done) : undefined;
   // Once the step is done, this and the button at the top go to the same place.
   const onward = status === "done" ? guide.go : next && { label: `Look ahead to ${next.label}`, to: next.to };
   return (
@@ -90,7 +93,14 @@ export function StepFooter({ guide }: { guide: Guide }) {
       ) : (
         <span />
       )}
-      {onward ? (
+      {left && next ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="inline-flex items-center gap-1.5 text-footnote text-label-secondary">
+            <Lock className="size-3.5 shrink-0" aria-hidden /> To finish first: {left.label.charAt(0).toLowerCase() + left.label.slice(1)}{left.note ? ` (${left.note})` : ""}
+          </span>
+          <Button disabled>Continue to {next.label} <ArrowRight aria-hidden /></Button>
+        </div>
+      ) : onward ? (
         <Button variant={status === "done" ? "primary" : "secondary"} className="max-w-full" asChild>
           <Link to={onward.to}>
             <span className="truncate">{onward.label}</span> <ArrowRight aria-hidden />

@@ -32,6 +32,7 @@ import {
   editsBlock,
   failingNow,
   goLiveBlock,
+  testBlock,
   partApprovalBlock,
   totalCases,
 } from "@/domain/rules";
@@ -450,6 +451,7 @@ export function sendBackPart(buildId: string, partId: string, note: string, teac
 
 export function runBuildTests(buildId: string) {
   return updateBuild(buildId, (s, b) => {
+    if (testBlock(b, s)) return null;
     const failed = failingNow(b.tests, s.fixed);
     return [
       { ...s, runs: [...s.runs, { version: s.version, at: now(), failed }] },
@@ -615,6 +617,7 @@ export function sendBackEdit(changeId: string, editId: string, note: string) {
 
 export function runChangeTests(changeId: string) {
   return updateChange(changeId, (s, c) => {
+    if (!s.editsApproved) return null;
     const failed = failingNow(c.tests, s.fixed);
     return [
       { ...s, runs: [...s.runs, { version: s.version, at: now(), failed }] },

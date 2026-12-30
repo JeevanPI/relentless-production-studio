@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, CircleX, Wrench } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleX, Lock, Wrench } from "lucide-react";
 import { Button } from "@/components/Button";
 import { Section, SimpleTable, Working } from "@/components/Parts";
 import type { TestCheck, WorkState } from "@/data/types";
@@ -68,7 +68,7 @@ export function TestResults({
             <Working>Running {totalCases(tests).toLocaleString("en-GB")} checks</Working>
           ) : (
             <div className="flex items-center gap-3">
-              {runBlock ? <span className="text-footnote text-label-secondary">{runBlock}</span> : null}
+              {runBlock ? <span className="inline-flex items-center gap-1.5 text-footnote text-label-secondary"><Lock className="size-3.5 shrink-0" aria-hidden /> {runBlock}</span> : null}
               <Button variant={status === "passed" || failed.size ? "secondary" : "primary"} disabled={Boolean(runBlock)} onClick={onRun}>
                 {run ? "Run again" : "Run all tests"}
               </Button>
@@ -96,7 +96,7 @@ export function TestResults({
                     {t.group} · {plural(t.cases, "case")}
                   </span>
                 </div>
-                {bad && !locked && fixable.has(t.id) ? (
+                {bad && !locked && !runBlock && fixable.has(t.id) ? (
                   working === t.id ? (
                     <Working>The Builder agent is fixing it</Working>
                   ) : (
