@@ -1,0 +1,94 @@
+@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* Base layer and utilities ported from the reference project's theme
+   (cc-poc-frontend/packages/config/tailwind/theme.css, 2026-11-02). */
+@layer base {
+  html {
+    font-family: var(--family-text);
+    background: var(--bg-grouped);
+    color: var(--label);
+    -webkit-font-smoothing: antialiased;
+    text-size-adjust: 100%;
+  }
+  body {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    background: var(--bg-grouped);
+    color: var(--label);
+  }
+  :focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  ::selection {
+    background: var(--tint-accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-property: opacity !important;
+    }
+  }
+}
+
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+  .material {
+    background: var(--material);
+    backdrop-filter: var(--material-filter);
+    -webkit-backdrop-filter: var(--material-filter);
+  }
+  .material-thick {
+    background: var(--material-thick);
+    backdrop-filter: var(--material-filter);
+    -webkit-backdrop-filter: var(--material-filter);
+  }
+  /* The navy hero band behind the dashboard title. It carries its own text tokens, so titles,
+     buttons and pills inside it read correctly on navy. */
+  .hero-band {
+    color-scheme: dark;
+    background: var(--hero);
+    color: var(--hero-label);
+    --bg: var(--hero);
+    --bg-rgb: var(--hero-rgb);
+    --bg-elevated: var(--hero-elevated);
+    --bg-elevated-rgb: var(--hero-elevated-rgb);
+    --fill-rgb: 36 57 92;
+    --label: var(--hero-label);
+    --label-rgb: var(--hero-label-rgb);
+    --label-secondary-rgb: var(--hero-label-secondary-rgb);
+    --label-tertiary-rgb: var(--hero-label-secondary-rgb);
+    --separator-rgb: 56 73 99;
+    --accent-text-rgb: var(--hero-accent-text-rgb);
+    --control-border-rgb: var(--hero-label-secondary-rgb);
+    --tint-accent-rgb: 18 58 115;
+    --elev-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --elev-card: none;
+  }
+  /* A faint dot grid behind the top section of a page (CanvasBackdrop). */
+  .canvas-dots {
+    background-image: radial-gradient(rgba(15, 20, 25, 0.16) 1px, transparent 1.5px);
+    background-size: 22px 22px;
+    mask-image: radial-gradient(ellipse 70% 90% at 78% 40%, black 30%, transparent 80%);
+  }
+  .canvas-fade {
+    mask-image: linear-gradient(to bottom, black 55%, transparent);
+  }
+}
+
